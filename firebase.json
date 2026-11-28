@@ -1,7 +1,7 @@
 {
   "firestore": [
     {
-      "database": "ai-studio-android-remixomn-2129cb38-c9f0-4aa3-9be9-e84cf6606ae5",
+      "database": "(default)",
       "rules": "firestore.rules"
     }
   ],
