@@ -90,7 +90,7 @@ class OmniFirestoreRepository(
         return query
             .snapshots()
             .map { snapshot ->
-                snapshot.documents.mapNotNull { it.toObject(OmniPostDocument::class.java) }
+                snapshot.documents.mapNotNull { it.toObject(OmniPostDocument::class.java)?.copy(postId = it.id) }
             }
             .catch { e ->
                 if (e is Exception) handleFirestoreError(e, OperationType.LIST, "posts")
@@ -107,7 +107,7 @@ class OmniFirestoreRepository(
             .whereEqualTo("uid", userId)
             .snapshots()
             .map { snapshot ->
-                snapshot.documents.mapNotNull { it.toObject(OmniPostDocument::class.java) }
+                snapshot.documents.mapNotNull { it.toObject(OmniPostDocument::class.java)?.copy(postId = it.id) }
             }
             .catch { e ->
                 if (e is Exception) handleFirestoreError(e, OperationType.LIST, "posts?uid=$userId")
@@ -122,7 +122,7 @@ class OmniFirestoreRepository(
             .whereGreaterThan("expiresAt", com.google.firebase.Timestamp.now())
             .snapshots()
             .map { snapshot ->
-                snapshot.documents.mapNotNull { it.toObject(OmniStoryDocument::class.java) }
+                snapshot.documents.mapNotNull { it.toObject(OmniStoryDocument::class.java)?.copy(storyId = it.id) }
                     .filter { it.expiresAt?.toDate()?.time?.let { expiry -> expiry > System.currentTimeMillis() } == true }
                     .sortedByDescending { it.createdAt?.toDate()?.time ?: 0L }
             }
@@ -162,7 +162,7 @@ class OmniFirestoreRepository(
 
         val userPosts = try {
             val snapshot = db.collection("posts").whereEqualTo("uid", userId).get().await()
-            snapshot.documents.mapNotNull { it.toObject(OmniPostDocument::class.java) }
+            snapshot.documents.mapNotNull { it.toObject(OmniPostDocument::class.java)?.copy(postId = it.id) }
         } catch (e: Exception) {
             emptyList()
         }
