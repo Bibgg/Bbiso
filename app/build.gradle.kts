@@ -30,7 +30,7 @@ android {
     val uploadWorkerUrl = (project.findProperty("bbisoUploadWorkerUrl") as String?)
       ?: System.getenv("BBISO_UPLOAD_WORKER_URL")
       ?: "https://bbiso-upload.bibekgc07.workers.dev"
-    buildConfigField("String", "CLOUDFLARE_UPLOAD_WORKER_URL", "\"${uploadWorkerUrl.trimEnd('/')}\")"
+    buildConfigField("String", "CLOUDFLARE_UPLOAD_WORKER_URL", "\"${uploadWorkerUrl.trimEnd('/')}\"")
   }
 
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,
