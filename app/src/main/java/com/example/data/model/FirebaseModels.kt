@@ -1,11 +1,7 @@
 package com.example.data.model
 
 import com.google.firebase.Timestamp
-import com.google.firebase.firestore.DocumentId
-import com.google.firebase.firestore.IgnoreExtraProperties
-import com.google.firebase.firestore.ServerTimestamp
 
-@IgnoreExtraProperties
 data class UserProfile(
     val uid: String = "",
     val email: String = "",
@@ -18,7 +14,7 @@ data class UserProfile(
     val phone_number: String = "",
     val phone_or_email: String = "",
     val private_account: Boolean = false,
-    @ServerTimestamp val created_at: Timestamp? = null,
+    val created_at: Timestamp? = null,
     @ServerTimestamp val updated_at: Timestamp? = null
 ) {
     fun getEffectiveDisplayName(): String = display_name.ifBlank { full_name.ifBlank { username.ifBlank { "Omni Creator" } } }
@@ -44,7 +40,7 @@ data class UsernameReservation(
 
 @IgnoreExtraProperties
 data class UserLikeDocument(
-    @DocumentId val postId: String = "",
+    val postId: String = "",
     @ServerTimestamp val likedAt: Timestamp? = null
 )
 
