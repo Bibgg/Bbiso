@@ -10,8 +10,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.launch
-import org.json.JSONObject
-import java.util.UUID
 
 sealed interface UploadProgressState {
     object Idle : UploadProgressState
@@ -24,7 +22,7 @@ sealed interface MediaPipelineResult {
     object Idle : MediaPipelineResult
     data class Uploading(val progressPercent: Int) : MediaPipelineResult
     /** Kept for UI compatibility; metadata is now saved to Render/MongoDB. */
-    object SavingToFirestore : MediaPipelineResult
+    object SavingToBackend : MediaPipelineResult
     data class Success(val postId: String, val permanentMediaUrl: String) : MediaPipelineResult
     data class Failed(val error: String) : MediaPipelineResult
 }
