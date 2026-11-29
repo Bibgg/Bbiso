@@ -73,6 +73,7 @@ class ProfileViewModel(application: Application) : AndroidViewModel(application)
     private val socialRepo = OmniSocialRepository(application)
 
     private val selectedTab = MutableStateFlow(ProfileMediaTab.MY_VIDEOS)
+    private val appForeground = MutableStateFlow(true)
     private val transient = MutableStateFlow(TransientState())
 
     /** Follows sign-in / sign-out, so the screen never shows a previous user's data. */
@@ -83,11 +84,11 @@ class ProfileViewModel(application: Application) : AndroidViewModel(application)
     }.distinctUntilChanged()
 
     private val profileFlow = uidFlow.flatMapLatest { uid ->
-        if (uid.isBlank()) flowOf(null) else socialRepo.observeProfile(uid)
+        if (uid.isBlank()) flowOf(null) else socialRepo.observeProfile(uid) { appForeground.value }
     }
 
     private val postsFlow = uidFlow.flatMapLatest { uid ->
-        if (uid.isBlank()) flowOf(emptyList()) else backendRepo.observeUserPosts(uid)
+        if (uid.isBlank()) flowOf(emptyList()) else backendRepo.observeUserPosts(uid) { appForeground.value }
     }
 
     val uiState: StateFlow<ProfileUiState> = combine(
@@ -134,6 +135,8 @@ class ProfileViewModel(application: Application) : AndroidViewModel(application)
         val counts = socialRepo.getFollowCounts(uid)
         transient.value = transient.value.copy(followCounts = counts)
     }
+
+    fun onAppForegrounded(foreground: Boolean) { appForeground.value = foreground }
 
     fun refresh() {
         viewModelScope.launch { refreshCounts() }

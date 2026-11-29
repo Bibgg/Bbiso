@@ -65,14 +65,17 @@ import com.example.ui.viewmodel.OmniViewModel
 class MainActivity : ComponentActivity() {
 
     private val viewModel: OmniViewModel by viewModels()
+    private val profileViewModel: ProfileViewModel by viewModels()
 
     override fun onStart() {
         super.onStart()
         viewModel.onAppForegrounded(true)
+        profileViewModel.onAppForegrounded(true)
     }
 
     override fun onStop() {
         viewModel.onAppForegrounded(false)
+        profileViewModel.onAppForegrounded(false)
         super.onStop()
     }
 
@@ -107,7 +110,6 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                val profileViewModel: ProfileViewModel = viewModel()
                 val profileUiState by profileViewModel.uiState.collectAsState()
                 var viewingUid by rememberSaveable { mutableStateOf<String?>(null) }
                 var showPeopleSearch by rememberSaveable { mutableStateOf(false) }

@@ -33,13 +33,13 @@ class OmniSocialRepository(context: Context) {
         private_account = j.optBoolean("privateAccount", false)
     )
 
-    fun observeProfile(uid: String): Flow<UserProfile?> {
+    fun observeProfile(uid: String, isForeground: () -> Boolean = { true }): Flow<UserProfile?> {
         if (uid.isBlank()) return flowOf(null)
         return flow {
             while (true) {
-                try { emit(api.request("/api/users/$uid").optJSONObject("user")?.let(::toProfile)) }
-                catch (e: CancellationException) { throw e } catch (_: Exception) { emit(null) }
-                delay(20_000)
+                if (isForeground()) try { emit(api.request("/api/users/$uid").optJSONObject("user")?.let(::toProfile)) }
+                catch (e: CancellationException) { throw e } catch (_: Exception) { /* keep last profile */ }
+                delay(25_000)
             }
         }
     }

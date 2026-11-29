@@ -144,11 +144,11 @@ class OmniBackendRepository(private val context: Context) {
         }
     }
 
-    fun observeUserPosts(userId: String): Flow<List<OmniPostDocument>> = flow {
+    fun observeUserPosts(userId: String, isForeground: () -> Boolean = { true }): Flow<List<OmniPostDocument>> = flow {
         while (true) {
-            try { emit(list("/api/posts?uid=$userId").map(::post)) }
-            catch (e: CancellationException) { throw e } catch (_: Exception) { emit(emptyList()) }
-            delay(20_000)
+            if (isForeground()) try { emit(list("/api/posts?uid=$userId").map(::post)) }
+            catch (e: CancellationException) { throw e } catch (_: Exception) { /* keep last posts */ }
+            delay(25_000)
         }
     }
 
