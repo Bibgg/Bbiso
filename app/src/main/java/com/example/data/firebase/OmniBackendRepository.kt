@@ -14,6 +14,8 @@ import kotlinx.coroutines.flow.flow
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Date
+import java.text.SimpleDateFormat
+import java.util.Locale
 
 data class UserRestoreData(
     val profile: UserProfile?,
@@ -32,10 +34,12 @@ class OmniBackendRepository(private val context: Context) {
     private fun date(value: JSONObject, key: String): Timestamp? {
         val raw = value.optString(key)
         if (raw.isBlank() || raw == "null") return null
-        return try { Timestamp(Date(java.time.Instant.parse(raw).toEpochMilli())) }
-        catch (_: Exception) {
-            try { Timestamp(Date(value.optLong(key))) } catch (_: Exception) { null }
+        val parsed = try {
+            SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSX", Locale.US).parse(raw)
+        } catch (_: Exception) {
+            try { SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssX", Locale.US).parse(raw) } catch (_: Exception) { null }
         }
+        return parsed?.let(::Timestamp)
     }
 
     private fun profile(json: JSONObject): UserProfile = UserProfile(
