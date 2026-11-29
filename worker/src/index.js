@@ -1,5 +1,5 @@
 // Bbiso API on Cloudflare Workers.
-// Replaces the Render server for the endpoints the Android app uses today.
+// Legacy minimal Worker entry retained for tests; production uses cloudflare-entry.js.
 import { verifyFirebaseIdToken } from "./firebase-auth.js";
 import { createUploadTicket } from "./cloudinary.js";
 import { MongoDBConnection } from "./mongodb-connection.js";
