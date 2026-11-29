@@ -7,7 +7,7 @@ Free-tier Worker endpoint for Android signed media uploads.
 | `GET /health` | Status check and Cloudinary credential readiness |
 | `POST /api/media/upload-signature` | Verifies Firebase ID token and returns a UID-scoped Cloudinary signed-upload ticket |
 
-The Android app uploads media bytes directly to Cloudinary. Post/story metadata continues through Firebase Firestore. MongoDB routes in `backend/server.js` are separate legacy backend routes and are not the Android feed metadata path.
+The Android app uploads media bytes directly to Cloudinary. Post, story, profile and social metadata is saved through the Render API into MongoDB. Firebase is used only to verify Google Authentication tokens for upload-ticket signing.
 
 ## Configuration
 
