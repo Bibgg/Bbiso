@@ -5,7 +5,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.auth.AuthErrorMapper
 import com.example.data.firebase.FollowCounts
-import com.example.data.firebase.OmniFirestoreRepository
+import com.example.data.firebase.OmniBackendRepository
 import com.example.data.firebase.OmniSocialRepository
 import com.example.data.model.FeedPost
 import com.example.data.model.UserProfile
@@ -43,13 +43,13 @@ private data class FollowUi(
 /** Someone else's profile, opened from a post, a story or people search. */
 class UserProfileViewModel(application: Application, private val uid: String) : AndroidViewModel(application) {
     private val social = OmniSocialRepository(application)
-    private val firestore = OmniFirestoreRepository(application)
+    private val firestore = OmniBackendRepository(application)
     private val follow = MutableStateFlow(FollowUi())
     private val profileLoaded = MutableStateFlow(false)
 
     private val profileFlow = social.observeProfile(uid).onEach { profileLoaded.value = true }
     private val postsFlow = if (uid.isBlank()) kotlinx.coroutines.flow.flowOf(emptyList()) else
-        firestore.observeUserPosts(uid).map { docs ->
+        backend.observeUserPosts(uid).map { docs ->
             docs.sortedByDescending { it.createdAt?.seconds ?: 0L }.map { it.toFeedPost(currentUserId = social.currentUid) }
         }
 
