@@ -39,7 +39,7 @@ class OmniBackendRepository(private val context: Context) {
         } catch (_: Exception) {
             try { SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssX", Locale.US).parse(raw) } catch (_: Exception) { null }
         }
-        return parsed?.let(::Timestamp)
+        return parsed?.let { Timestamp(it) }
     }
 
     private fun profile(json: JSONObject): UserProfile = UserProfile(
