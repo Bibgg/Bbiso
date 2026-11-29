@@ -108,7 +108,7 @@ class OmniViewModel @JvmOverloads constructor(
             }
         }
 
-        // Observe Firebase Auth changes and sync profile and likes/bookmarks from Firestore
+        // Observe Google sign-in state and sync profile and interactions through the Bbiso API
         viewModelScope.launch {
             sessionManager.currentUser.collect { firebaseUser ->
                 if (firebaseUser != null) {
@@ -148,7 +148,7 @@ class OmniViewModel @JvmOverloads constructor(
             }
         }
 
-        // Real-time listener for active Firestore stories (Cloudinary media expires after 24 hours).
+        // Poll MongoDB-backed stories through the Bbiso API (Cloudinary media expires after 24 hours).
         viewModelScope.launch {
             try {
                 backendRepository.observeStories().collect { storyDocs ->
@@ -159,7 +159,7 @@ class OmniViewModel @JvmOverloads constructor(
             }
         }
 
-        // Real-time listener for Firestore posts
+        // Poll MongoDB-backed posts through the Bbiso API
         viewModelScope.launch {
             try {
                 backendRepository.observePosts(null).collect { postDocs ->
@@ -171,7 +171,7 @@ class OmniViewModel @JvmOverloads constructor(
                     _cloudPosts.value = feedPosts
                 }
             } catch (e: Exception) {
-                // If offline or emulator cold start, continue with repository posts
+                // If offline, keep the current UI state
             }
         }
     }
@@ -487,8 +487,8 @@ class OmniViewModel @JvmOverloads constructor(
     }
 
     /**
-     * Complete background media pipeline: uploads media to Cloud Storage with progress tracking
-     * and publishes post to Cloud Firestore.
+     * Complete background media pipeline: uploads media to Cloudinary with progress tracking
+     * and publishes post metadata to MongoDB through the Bbiso API.
      */
     fun uploadMediaAndPublish(
         mediaUri: Uri?,
