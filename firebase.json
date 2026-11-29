@@ -1,28 +1,11 @@
 {
-  "firestore": [
-    {
-      "database": "(default)",
-      "rules": "firestore.rules"
-    }
-  ],
   "emulators": {
-    "firestore": {
-      "host": "127.0.0.1",
-      "port": 8085
-    },
     "auth": {
       "host": "127.0.0.1",
       "port": 9099
     },
     "ui": {
       "enabled": false
-    },
-    "storage": {
-      "host": "127.0.0.1",
-      "port": 9199
     }
-  },
-  "storage": {
-    "rules": "storage.rules"
   }
 }
