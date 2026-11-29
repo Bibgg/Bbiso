@@ -27,6 +27,9 @@ jobs:
       - name: Generate dependency lockfile
         run: npm install --package-lock-only --ignore-scripts --no-audit
 
+      - name: Check backend JavaScript syntax
+        run: node --check backend/server.js
+
       - name: Run Cloudinary upload-signing unit tests
         run: node --test backend/cloudinary-upload.test.js
 
