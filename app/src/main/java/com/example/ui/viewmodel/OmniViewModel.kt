@@ -128,56 +128,46 @@ class OmniViewModel @JvmOverloads constructor(
             }
         }
 
-        // Real-time synchronization of user likes & bookmarks for anti-data loss
+        // Restore both interaction sets with one request at a low polling rate.
         viewModelScope.launch {
-            sessionManager.currentUser.collect { firebaseUser ->
-                if (firebaseUser != null) {
-                    launch {
-                        try {
-                            backendRepository.observeUserLikes(firebaseUser.uid).collect { likedSet ->
-                                _userLikedPostIds.value = likedSet
-                                repository.syncUserInteractions(likedSet, _userBookmarkedPostIds.value)
-                            }
-                        } catch (e: Exception) {}
-                    }
-                    launch {
-                        try {
-                            backendRepository.observeUserBookmarks(firebaseUser.uid).collect { bookmarkedSet ->
-                                _userBookmarkedPostIds.value = bookmarkedSet
-                                repository.syncUserInteractions(_userLikedPostIds.value, bookmarkedSet)
-                            }
-                        } catch (e: Exception) {}
-                    }
+            sessionManager.currentUser.collect { user ->
+                if (user != null) launch {
+                    try {
+                        backendRepository.observeUserInteractions { _appForeground.value }.collect { data ->
+                            _userLikedPostIds.value = data.likedPostIds
+                            _userBookmarkedPostIds.value = data.bookmarkedPostIds
+                            repository.syncUserInteractions(data.likedPostIds, data.bookmarkedPostIds)
+                        }
+                    } catch (_: Exception) { }
                 }
             }
         }
 
-        // Poll MongoDB-backed stories through the Bbiso API (Cloudinary media expires after 24 hours).
         viewModelScope.launch {
-            try {
-                backendRepository.observeStories().collect { storyDocs ->
-                    _cloudStories.value = storyDocs.map { it.toStoryItem() }
-                }
-            } catch (_: Exception) {
-                _cloudStories.value = emptyList()
-            }
+            try { backendRepository.observeStories { _appForeground.value }.collect { docs -> _cloudStories.value = docs.map { it.toStoryItem() } } }
+            catch (_: Exception) { }
         }
-
-        // Poll MongoDB-backed posts through the Bbiso API
         viewModelScope.launch {
             try {
-                backendRepository.observePosts(null).collect { postDocs ->
-                    val feedPosts = postDocs.map { doc ->
+                backendRepository.observePosts(null) { _appForeground.value }.collect { docs ->
+                    val previous = _cloudPosts.value.associateBy { it.id }
+                    _cloudPosts.value = docs.map { doc ->
+                        val old = previous[doc.postId]
                         doc.toFeedPost(likedPostIds = _userLikedPostIds.value).copy(
-                            isBookmarked = _userBookmarkedPostIds.value.contains(doc.postId)
+                            isBookmarked = _userBookmarkedPostIds.value.contains(doc.postId),
+                            comments = old?.comments.orEmpty(),
+                            commentsLoadError = old?.commentsLoadError,
+                            commentCount = maxOf(doc.commentsCount.toInt(), old?.commentCount ?: 0),
+                            likeCount = doc.likesCount.toInt(),
+                            shareCount = doc.sharesCount.toInt(),
+                            repostCount = doc.sharesCount.toInt(),
+                            viewCount = doc.viewsCount
                         )
                     }
-                    _cloudPosts.value = feedPosts
                 }
-            } catch (e: Exception) {
-                // If offline, keep the current UI state
-            }
+            } catch (_: Exception) { /* keep last good feed */ }
         }
+
     }
 
     private data class ExtraState(
@@ -282,20 +272,19 @@ class OmniViewModel @JvmOverloads constructor(
     }
 
     fun onToggleLike(postId: String) {
-        val currentlyLiked = _userLikedPostIds.value.contains(postId)
-        val isLikedNow = !currentlyLiked
+        val wasLiked = _userLikedPostIds.value.contains(postId)
+        val nextLiked = !wasLiked
         val oldSet = _userLikedPostIds.value
-        _userLikedPostIds.value = if (isLikedNow) oldSet + postId else oldSet - postId
-        _cloudPosts.value = _cloudPosts.value.map { post ->
-            if (post.id == postId) post.copy(isLiked = isLikedNow, likeCount = (post.likeCount + if (isLikedNow) 1 else -1).coerceAtLeast(0)) else post
+        _userLikedPostIds.value = if (nextLiked) oldSet + postId else oldSet - postId
+        _cloudPosts.value = _cloudPosts.value.map { p ->
+            if (p.id == postId) p.copy(isLiked = nextLiked, likeCount = (p.likeCount + if (nextLiked) 1 else -1).coerceAtLeast(0)) else p
         }
         repository.toggleLike(postId)
         viewModelScope.launch {
-            val result = backendRepository.toggleLike(postId, isLikedNow)
-            if (result.isFailure) {
+            if (backendRepository.toggleLike(postId, nextLiked).isFailure) {
                 _userLikedPostIds.value = oldSet
-                _cloudPosts.value = _cloudPosts.value.map { post ->
-                    if (post.id == postId) post.copy(isLiked = currentlyLiked, likeCount = (post.likeCount + if (currentlyLiked) 1 else -1).coerceAtLeast(0)) else post
+                _cloudPosts.value = _cloudPosts.value.map { p ->
+                    if (p.id == postId) p.copy(isLiked = wasLiked, likeCount = (p.likeCount + if (wasLiked) 1 else -1).coerceAtLeast(0)) else p
                 }
                 _effects.emit(OmniEffect.ShowToast("Like could not be saved. Please try again."))
             }
@@ -364,12 +353,9 @@ class OmniViewModel @JvmOverloads constructor(
 
     private suspend fun refreshPostComments(postId: String) {
         val result = backendRepository.getComments(postId)
-        _cloudPosts.value = _cloudPosts.value.map { post ->
-            if (post.id != postId) post else if (result.isSuccess) {
-                post.copy(comments = result.getOrThrow(), commentsLoadError = null)
-            } else {
-                post.copy(commentsLoadError = result.exceptionOrNull()?.localizedMessage ?: "Comments could not load. Check your connection.")
-            }
+        _cloudPosts.value = _cloudPosts.value.map { p ->
+            if (p.id != postId) p else if (result.isSuccess) p.copy(comments = result.getOrThrow(), commentsLoadError = null)
+            else p.copy(commentsLoadError = result.exceptionOrNull()?.localizedMessage ?: "Comments could not load. Check your connection.")
         }
     }
 
@@ -379,26 +365,22 @@ class OmniViewModel @JvmOverloads constructor(
         _activeCommentPostId.value = null
     }
 
-    fun onAppForegrounded(foreground: Boolean) {
-        _appForeground.value = foreground
-    }
+    fun onAppForegrounded(foreground: Boolean) { _appForeground.value = foreground }
 
     fun onPostViewed(postId: String) {
         if (postId.isBlank() || !viewedPostIds.add(postId)) return
         viewModelScope.launch {
             val result = backendRepository.markPostViewed(postId)
             if (result.isFailure) viewedPostIds.remove(postId)
-            else _cloudPosts.value = _cloudPosts.value.map { post -> if (post.id == postId) post.copy(viewCount = result.getOrThrow()) else post }
+            else _cloudPosts.value = _cloudPosts.value.map { p -> if (p.id == postId) p.copy(viewCount = result.getOrThrow()) else p }
         }
     }
 
     fun onSharePost(postId: String) {
         viewModelScope.launch {
             backendRepository.recordShare(postId).onSuccess { count ->
-                _cloudPosts.value = _cloudPosts.value.map { post -> if (post.id == postId) post.copy(shareCount = count, repostCount = count) else post }
-            }.onFailure {
-                _effects.emit(OmniEffect.ShowToast("Share count could not sync"))
-            }
+                _cloudPosts.value = _cloudPosts.value.map { p -> if (p.id == postId) p.copy(shareCount = count, repostCount = count) else p }
+            }.onFailure { _effects.emit(OmniEffect.ShowToast("Share count could not sync")) }
         }
     }
 
@@ -481,169 +463,29 @@ class OmniViewModel @JvmOverloads constructor(
 
     fun submitComment(postId: String, parentId: String?, text: String) {
         if (text.isBlank()) return
-        repository.addComment(postId, parentId, text.trim())
-        viewModelScope.launch {
-            val saved = backendRepository.createComment(postId, parentId, text.trim())
-            if (saved.isFailure) {
-                _effects.emit(OmniEffect.ShowToast("Comment could not be synced: ${saved.exceptionOrNull()?.localizedMessage ?: "try again"}"))
-            } else {
-                refreshPostComments(postId)
-            }
-        }
-    }
-
-    fun createNewPost(
-        format: PostFormat,
-        title: String?,
-        body: String,
-        mediaUrls: List<String>,
-        community: Community?,
-        tags: List<String>
-    ) {
-        // Save to local repository for immediate UI responsiveness
-        repository.createPost(format, title, body, mediaUrls, community, tags)
-        _showCreateModal.value = false
-
-        // Persist to Render API / MongoDB if user is authenticated
-        val currentUser = authRepository.getCurrentUser()
-        if (currentUser != null) {
-            viewModelScope.launch {
-                val profile = _userProfile.value
-                val postDoc = OmniPostDocument(
-                    uid = currentUser.uid,
-                    authorName = profile?.full_name ?: currentUser.displayName ?: "Omni Creator",
-                    authorAvatarUrl = profile?.avatar_url ?: currentUser.photoUrl?.toString() ?: "",
-                    authorHandle = profile?.username ?: "creator",
-                    mediaUrl = mediaUrls.firstOrNull() ?: "",
-                    mediaType = if (format == PostFormat.TUBE) "video" else if (mediaUrls.isNotEmpty()) "photo" else "none",
-                    caption = body,
-                    title = title ?: "",
-                    format = format.name,
-                    tags = tags
-                )
-                backendRepository.createPost(postDoc)
-                _effects.emit(OmniEffect.ShowToast("Published & saved permanently to Bbiso backend!"))
-            }
-        } else {
-            viewModelScope.launch {
-                _effects.emit(OmniEffect.ShowToast("Published to local feed! Sign in for cloud sync."))
-            }
-        }
-    }
-
-    /**
-     * Complete background media pipeline: uploads media to Cloudinary with progress tracking
-     * and publishes post metadata to MongoDB through the Bbiso API.
-     */
-    fun uploadMediaAndPublish(
-        mediaUri: Uri?,
-        isVideo: Boolean,
-        format: PostFormat,
-        title: String?,
-        caption: String,
-        tags: List<String>,
-        isStory: Boolean = false
-    ) {
-        _isUploadingMedia.value = true
-        _uploadProgressPercent.value = 0
-
-        val currentUser = authRepository.getCurrentUser()
-        val profile = _userProfile.value
-        val authorHandle = profile?.username ?: currentUser?.email?.substringBefore("@") ?: "creator"
-        val authorName = profile?.full_name ?: currentUser?.displayName ?: "Omni Creator"
-        val authorAvatar = profile?.avatar_url ?: currentUser?.photoUrl?.toString() ?: ""
-
-        viewModelScope.launch {
-            if (currentUser != null && mediaUri != null) {
-                val uploadFlow = if (isStory) {
-                    storageRepository.uploadAndPublishStory(
-                        mediaUri = mediaUri,
-                        isVideo = isVideo,
-                        caption = caption,
-                        authorHandle = authorHandle,
-                        authorName = authorName,
-                        authorAvatar = authorAvatar
-                    )
-                } else {
-                    storageRepository.uploadAndPublishPost(
-                        mediaUri = mediaUri,
-                        isVideo = isVideo,
-                        format = format,
-                        title = title,
-                        caption = caption,
-                        authorHandle = authorHandle,
-                        authorName = authorName,
-                        authorAvatar = authorAvatar,
-                        tags = tags
-                    )
-                }
-                uploadFlow.collect { result ->
-                    when (result) {
-                        is MediaPipelineResult.Uploading -> {
-                            _uploadProgressPercent.value = result.progressPercent
-                        }
-                        is MediaPipelineResult.SavingToBackend -> {
-                            _uploadProgressPercent.value = 100
-                        }
-                        is MediaPipelineResult.Success -> {
-                            _isUploadingMedia.value = false
-                            _uploadProgressPercent.value = null
-                            _showMediaUploadScreen.value = false
-                            _isStoryUploadMode.value = false
-                            _effects.emit(OmniEffect.ShowToast(if (isStory) "Story published and will expire after 24 hours." else "Media uploaded to Cloudinary and post saved to MongoDB!"))
-                        }
-                        is MediaPipelineResult.Failed -> {
-                            _isUploadingMedia.value = false
-                            _uploadProgressPercent.value = null
-                            _effects.emit(OmniEffect.ShowToast("Upload failed: ${result.error}"))
-                        }
-                        else -> {}
-                    }
-                }
-            } else {
-                _isUploadingMedia.value = false
-                _uploadProgressPercent.value = null
-                _effects.emit(OmniEffect.ShowToast("Please sign in before publishing photos or videos."))
-                _showAuthScreen.value = true
-            }
-        }
-    }
-}    fun submitComment(postId: String, parentId: String?, text: String) {
-        if (text.isBlank()) return
-        val cleanText = text.trim()
-        val profile = _userProfile.value
+        val clean = text.trim()
         val pendingId = "pending_${System.nanoTime()}"
         val pending = com.example.data.model.Comment(
             id = pendingId,
-            author = profile?.toAppUser() ?: repository.getCurrentUser(),
-            text = cleanText,
+            author = _userProfile.value?.toAppUser() ?: repository.getCurrentUser(),
+            text = clean,
             timestamp = "Sending…",
             depth = if (parentId == null) 0 else 1
         )
-        _cloudPosts.value = _cloudPosts.value.map { post ->
-            if (post.id != postId) post else post.copy(
-                comments = post.comments + pending,
-                commentCount = post.commentCount + 1,
-                commentsLoadError = null
-            )
+        _cloudPosts.value = _cloudPosts.value.map { p ->
+            if (p.id == postId) p.copy(comments = p.comments + pending, commentCount = p.commentCount + 1, commentsLoadError = null) else p
         }
         viewModelScope.launch {
-            val saved = backendRepository.createComment(postId, parentId, cleanText)
-            if (saved.isFailure) {
-                _cloudPosts.value = _cloudPosts.value.map { post ->
-                    if (post.id != postId) post else post.copy(
-                        comments = post.comments.filterNot { it.id == pendingId },
-                        commentCount = (post.commentCount - 1).coerceAtLeast(0)
-                    )
+            val result = backendRepository.createComment(postId, parentId, clean)
+            if (result.isFailure) {
+                _cloudPosts.value = _cloudPosts.value.map { p ->
+                    if (p.id == postId) p.copy(comments = p.comments.filterNot { it.id == pendingId }, commentCount = (p.commentCount - 1).coerceAtLeast(0)) else p
                 }
                 _effects.emit(OmniEffect.ShowToast("Comment could not be saved. Please try again."))
             } else {
-                val savedComment = saved.getOrThrow()
-                _cloudPosts.value = _cloudPosts.value.map { post ->
-                    if (post.id != postId) post else post.copy(
-                        comments = post.comments.map { if (it.id == pendingId) savedComment else it },
-                        commentsLoadError = null
-                    )
+                val saved = result.getOrThrow()
+                _cloudPosts.value = _cloudPosts.value.map { p ->
+                    if (p.id == postId) p.copy(comments = p.comments.map { if (it.id == pendingId) saved else it }, commentsLoadError = null) else p
                 }
             }
         }

@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.ViewDay
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,7 +66,8 @@ fun SnapScreen(
     onCommentClick: (String) -> Unit,
     onBookmarkClick: (String) -> Unit,
     modifier: Modifier = Modifier,
-    onAuthorClick: (String) -> Unit = {}
+    onAuthorClick: (String) -> Unit = {},
+    onPostViewed: (String) -> Unit = {}
 ) {
     val snapPosts = posts.filter { it.format == PostFormat.SNAP }
     var isGridView by remember { mutableStateOf(false) }
@@ -171,6 +173,7 @@ fun SnapScreen(
                 contentPadding = PaddingValues(bottom = 80.dp)
             ) {
                 items(snapPosts, key = { it.id }) { post ->
+                    LaunchedEffect(post.id) { onPostViewed(post.id) }
                     SnapPostCard(
                         post = post,
                         onLikeClick = { onLikeClick(post.id) },

@@ -66,6 +66,16 @@ class MainActivity : ComponentActivity() {
 
     private val viewModel: OmniViewModel by viewModels()
 
+    override fun onStart() {
+        super.onStart()
+        viewModel.onAppForegrounded(true)
+    }
+
+    override fun onStop() {
+        viewModel.onAppForegrounded(false)
+        super.onStop()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()

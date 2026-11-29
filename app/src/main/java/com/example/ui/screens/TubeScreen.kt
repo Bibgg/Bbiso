@@ -94,11 +94,13 @@ fun TubeScreen(
     onCommentClick: (String) -> Unit,
     onBookmarkClick: (String) -> Unit,
     modifier: Modifier = Modifier,
-    onControlsVisibilityChanged: (Boolean) -> Unit = {}
+    onControlsVisibilityChanged: (Boolean) -> Unit = {},
+    onPostViewed: (String) -> Unit = {}
 ) {
     val tubePosts = posts.filter { it.format == PostFormat.TUBE }
     val pagerState = rememberPagerState(pageCount = { tubePosts.size.coerceAtLeast(1) })
     var isControlsVisible by remember { mutableStateOf(true) }
+    LaunchedEffect(pagerState.currentPage, tubePosts) { tubePosts.getOrNull(pagerState.currentPage)?.let { onPostViewed(it.id) } }
 
     // Synchronize visibility with host activity (for bottom navigation bar)
     LaunchedEffect(isControlsVisible) {

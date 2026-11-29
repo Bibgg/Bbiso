@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -48,7 +49,8 @@ fun HomeScreen(
     onPlayToggle: (String) -> Unit,
     onMuteToggle: (String) -> Unit,
     modifier: Modifier = Modifier,
-    onAuthorClick: (String) -> Unit = {}
+    onAuthorClick: (String) -> Unit = {},
+    onPostViewed: (String) -> Unit = {}
 ) {
     val filteredPosts = if (selectedFilter != null) {
         posts.filter { it.format == selectedFilter }
@@ -107,6 +109,7 @@ fun HomeScreen(
 
         // Interleaved Cards
         items(filteredPosts, key = { it.id }) { post ->
+            LaunchedEffect(post.id) { onPostViewed(post.id) }
             when (post.format) {
                 PostFormat.TUBE -> TubePostCard(
                     post = post,
