@@ -380,9 +380,7 @@ fun AuthScreen(
                     when (current) {
                         AuthStep.WELCOME -> WelcomeStep(
                             busy = busy,
-                            onGoogle = { signInWithGoogle() },
-                            onEmailLogin = { go(AuthStep.LOGIN) },
-                            onSignUp = { go(AuthStep.SIGNUP) }
+                            onGoogle = { signInWithGoogle() }
                         )
 
                         AuthStep.LOGIN -> {
@@ -665,7 +663,7 @@ private fun TopRow(step: AuthStep, onBack: () -> Unit, onClose: () -> Unit) {
 }
 
 @Composable
-private fun WelcomeStep(busy: Boolean, onGoogle: () -> Unit, onEmailLogin: () -> Unit, onSignUp: () -> Unit) {
+private fun WelcomeStep(busy: Boolean, onGoogle: () -> Unit) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
         Spacer(Modifier.height(40.dp))
         Box(
@@ -703,26 +701,13 @@ private fun WelcomeStep(busy: Boolean, onGoogle: () -> Unit, onEmailLogin: () ->
                 Text("Continue with Google", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
             }
         }
-        Spacer(Modifier.height(12.dp))
-        OutlinedButton(
-            onClick = onSignUp,
-            enabled = !busy,
-            modifier = Modifier.fillMaxWidth().height(54.dp).testTag("email_signup_button"),
-            shape = RoundedCornerShape(16.dp),
-            border = androidx.compose.foundation.BorderStroke(1.dp, DarkBorder)
-        ) {
-            Icon(Icons.Default.Email, contentDescription = null, tint = TextPrimary)
-            Spacer(Modifier.width(12.dp))
-            Text("Sign up with email", color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
-        }
-        Spacer(Modifier.height(28.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            HorizontalDivider(modifier = Modifier.weight(1f), color = DarkBorder)
-            Text("  or  ", color = TextMuted, fontSize = 12.sp)
-            HorizontalDivider(modifier = Modifier.weight(1f), color = DarkBorder)
-        }
-        Spacer(Modifier.height(16.dp))
-        SwitchLink("Already have an account?", "Log in", onEmailLogin)
+        Spacer(Modifier.height(20.dp))
+        Text(
+            "Sign in securely with your Google account.",
+            color = TextMuted,
+            fontSize = 12.sp,
+            textAlign = TextAlign.Center
+        )
     }
 }
 
