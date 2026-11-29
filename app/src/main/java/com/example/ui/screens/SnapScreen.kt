@@ -64,7 +64,8 @@ fun SnapScreen(
     onLikeClick: (String) -> Unit,
     onCommentClick: (String) -> Unit,
     onBookmarkClick: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onAuthorClick: (String) -> Unit = {}
 ) {
     val snapPosts = posts.filter { it.format == PostFormat.SNAP }
     var isGridView by remember { mutableStateOf(false) }
@@ -174,7 +175,7 @@ fun SnapScreen(
                         post = post,
                         onLikeClick = { onLikeClick(post.id) },
                         onCommentClick = { onCommentClick(post.id) },
-                        onBookmarkClick = { onBookmarkClick(post.id) }
+                        onBookmarkClick = { onBookmarkClick(post.id) },                        onAuthorClick = { onAuthorClick(post.author.id) }
                     )
                 }
             }

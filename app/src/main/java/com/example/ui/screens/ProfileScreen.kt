@@ -92,11 +92,18 @@ import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.ui.viewmodel.ProfileMediaTab
 import com.example.ui.viewmodel.ProfileViewModel
+import com.example.ui.theme.RepostGreen
+import com.example.ui.theme.LikeMagenta
+import com.example.ui.components.UserAvatar
+import androidx.compose.material.icons.filled.PersonSearch
+import androidx.compose.material.icons.filled.AccountCircle
 
 @Composable
 fun ProfileScreen(
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
+    onOpenAuth: () -> Unit = {},
+    onFindPeople: () -> Unit = {},
     viewModel: ProfileViewModel = viewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
@@ -108,6 +115,11 @@ fun ProfileScreen(
         if (uri != null) {
             viewModel.uploadProfilePhoto(uri)
         }
+    }
+
+    if (!uiState.isSignedIn) {
+        SignedOutProfile(onOpenAuth = onOpenAuth, modifier = modifier)
+        return
     }
 
     Box(
@@ -147,6 +159,18 @@ fun ProfileScreen(
                             modifier = Modifier.testTag("profile_username_title")
                         )
 
+                        Spacer(modifier = Modifier.weight(1f))
+                        IconButton(
+                            onClick = onFindPeople,
+                            modifier = Modifier.testTag("profile_find_people_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.PersonSearch,
+                                contentDescription = "Find people",
+                                tint = TextPrimary,
+                                modifier = Modifier.size(26.dp)
+                            )
+                        }
                         IconButton(
                             onClick = onOpenSettings,
                             modifier = Modifier.testTag("profile_settings_gear_btn")
@@ -190,16 +214,10 @@ fun ProfileScreen(
                                     )
                                     .padding(2.5.dp)
                             ) {
-                                AsyncImage(
-                                    model = uiState.userProfile.avatar_url.ifBlank {
-                                        "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=400&q=80"
-                                    },
-                                    contentDescription = "Profile Avatar",
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .clip(CircleShape)
-                                        .background(DarkSurfaceHigh)
+                                UserAvatar(
+                                    imageUrl = uiState.userProfile.avatar_url,
+                                    name = uiState.userProfile.getEffectiveDisplayName(),
+                                    size = 87.dp
                                 )
                             }
 
@@ -242,11 +260,11 @@ fun ProfileScreen(
                                 label = "Posts"
                             )
                             ProfileStatColumn(
-                                count = "1.2k",
+                                count = formatCount(uiState.followCounts.followers),
                                 label = "Followers"
                             )
                             ProfileStatColumn(
-                                count = "388",
+                                count = formatCount(uiState.followCounts.following),
                                 label = "Following"
                             )
                         }
@@ -256,7 +274,7 @@ fun ProfileScreen(
 
                     // Display Name & Handle
                     Text(
-                        text = uiState.userProfile.display_name.ifBlank { "bishal gc" },
+                        text = uiState.userProfile.getEffectiveDisplayName(),
                         fontSize = 17.sp,
                         fontWeight = FontWeight.Bold,
                         color = TextPrimary,
@@ -264,8 +282,8 @@ fun ProfileScreen(
                     )
 
                     // Bio
-                    Text(
-                        text = uiState.userProfile.bio.ifBlank { "Digital Creator & Filmmaker 🎬 | Exploring AI & OmniBox" },
+                    if (uiState.userProfile.bio.isNotBlank()) Text(
+                        text = uiState.userProfile.bio,
                         fontSize = 13.sp,
                         color = TextSecondary,
                         lineHeight = 18.sp,
@@ -330,6 +348,15 @@ fun ProfileScreen(
                     }
 
                     Spacer(modifier = Modifier.height(16.dp))
+
+                    (uiState.errorMessage ?: uiState.message)?.let { note ->
+                        Text(
+                            text = note,
+                            color = if (uiState.errorMessage != null) LikeMagenta else RepostGreen,
+                            fontSize = 13.sp,
+                            modifier = Modifier.padding(bottom = 8.dp).clickable { viewModel.clearMessages() }
+                        )
+                    }
 
                     // Structured Media Tabs: "My Videos", "Photos", "Saved"
                     TabRow(
@@ -504,15 +531,6 @@ fun ProfileScreen(
             }
         }
 
-        // Edit Profile Modal
-        if (uiState.isEditingProfile) {
-            EditProfileDialog(
-                currentDisplayName = uiState.userProfile.display_name,
-                currentBio = uiState.userProfile.bio,
-                onDismiss = { viewModel.toggleEditProfile(false) },
-                onSave = { name, bio -> viewModel.updateProfileDetails(name, bio) }
-            )
-        }
     }
 }
 
@@ -599,63 +617,29 @@ private fun ProfileMediaGridItem(
 }
 
 @Composable
-private fun EditProfileDialog(
-    currentDisplayName: String,
-    currentBio: String,
-    onDismiss: () -> Unit,
-    onSave: (String, String) -> Unit
-) {
-    var displayName by remember { mutableStateOf(currentDisplayName) }
-    var bio by remember { mutableStateOf(currentBio) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Text("Edit Profile", color = TextPrimary, fontWeight = FontWeight.Bold)
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedTextField(
-                    value = displayName,
-                    onValueChange = { displayName = it },
-                    label = { Text("Display Name") },
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = NeonPurple,
-                        unfocusedBorderColor = DarkBorder,
-                        focusedTextColor = TextPrimary,
-                        unfocusedTextColor = TextPrimary
-                    ),
-                    modifier = Modifier.fillMaxWidth().testTag("edit_display_name_input")
-                )
-
-                OutlinedTextField(
-                    value = bio,
-                    onValueChange = { bio = it },
-                    label = { Text("Bio") },
-                    maxLines = 3,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = NeonPurple,
-                        unfocusedBorderColor = DarkBorder,
-                        focusedTextColor = TextPrimary,
-                        unfocusedTextColor = TextPrimary
-                    ),
-                    modifier = Modifier.fillMaxWidth().testTag("edit_bio_input")
-                )
-            }
-        },
-        confirmButton = {
+private fun SignedOutProfile(onOpenAuth: () -> Unit, modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier.fillMaxSize().background(OledBlack).statusBarsPadding(),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(32.dp)) {
+            Icon(Icons.Default.AccountCircle, contentDescription = null, tint = TextMuted, modifier = Modifier.size(72.dp))
+            Spacer(modifier = Modifier.height(16.dp))
+            Text("Your profile lives here", color = TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                "Log in or sign up to set up your profile, add a photo and follow people.",
+                color = TextSecondary,
+                fontSize = 14.sp,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+            )
+            Spacer(modifier = Modifier.height(24.dp))
             Button(
-                onClick = { onSave(displayName, bio) },
-                colors = ButtonDefaults.buttonColors(containerColor = NeonPurple)
-            ) {
-                Text("Save", color = OledBlack, fontWeight = FontWeight.Bold)
-            }
-        },
-        dismissButton = {
-            OutlinedButton(onClick = onDismiss) {
-                Text("Cancel", color = TextSecondary)
-            }
-        },
-        containerColor = DarkSurfaceLow
-    )
+                onClick = onOpenAuth,
+                modifier = Modifier.fillMaxWidth().height(50.dp).testTag("profile_login_btn"),
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = CyberCyan, contentColor = OledBlack)
+            ) { Text("Log in or sign up", fontWeight = FontWeight.Bold) }
+        }
+    }
 }

@@ -56,7 +56,8 @@ fun ChatterPostCard(
     onCommentClick: () -> Unit,
     onRepostClick: () -> Unit,
     onBookmarkClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onAuthorClick: () -> Unit = {}
 ) {
     Card(
         modifier = modifier
@@ -82,6 +83,7 @@ fun ChatterPostCard(
                     contentDescription = post.author.displayName,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
+                        .clickable(onClick = onAuthorClick)
                         .size(42.dp)
                         .clip(CircleShape)
                         .border(1.5.dp, DarkBorder, CircleShape)
@@ -96,6 +98,7 @@ fun ChatterPostCard(
                     ) {
                         Text(
                             text = post.author.displayName,
+                            modifier = Modifier.clickable(onClick = onAuthorClick),
                             color = TextPrimary,
                             fontWeight = FontWeight.Bold,
                             fontSize = 14.sp

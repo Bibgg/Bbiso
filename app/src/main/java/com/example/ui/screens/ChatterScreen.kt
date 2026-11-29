@@ -51,7 +51,8 @@ fun ChatterScreen(
     onCommentClick: (String) -> Unit,
     onRepostClick: (String) -> Unit,
     onBookmarkClick: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onAuthorClick: (String) -> Unit = {}
 ) {
     val chatterPosts = posts.filter { it.format == PostFormat.CHATTER }
 
@@ -167,7 +168,7 @@ fun ChatterScreen(
                     onLikeClick = { onLikeClick(post.id) },
                     onCommentClick = { onCommentClick(post.id) },
                     onRepostClick = { onRepostClick(post.id) },
-                    onBookmarkClick = { onBookmarkClick(post.id) }
+                    onBookmarkClick = { onBookmarkClick(post.id) },                    onAuthorClick = { onAuthorClick(post.author.id) }
                 )
             }
         }

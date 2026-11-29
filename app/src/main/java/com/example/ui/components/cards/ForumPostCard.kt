@@ -58,7 +58,8 @@ fun ForumPostCard(
     onVote: (Int) -> Unit,
     onCommentClick: () -> Unit,
     onBookmarkClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onAuthorClick: () -> Unit = {}
 ) {
     var isExpanded by remember { mutableStateOf(false) }
 
@@ -121,6 +122,7 @@ fun ForumPostCard(
                     }
                     Text(
                         text = "Posted by u/${post.author.username} • ${post.createdAt}",
+                        modifier = Modifier.clickable(onClick = onAuthorClick),
                         color = TextMuted,
                         fontSize = 11.sp
                     )

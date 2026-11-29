@@ -47,7 +47,8 @@ fun HomeScreen(
     onRepostClick: (String) -> Unit,
     onPlayToggle: (String) -> Unit,
     onMuteToggle: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onAuthorClick: (String) -> Unit = {}
 ) {
     val filteredPosts = if (selectedFilter != null) {
         posts.filter { it.format == selectedFilter }
@@ -111,7 +112,7 @@ fun HomeScreen(
                     post = post,
                     onLikeClick = { onLikeClick(post.id) },
                     onCommentClick = { onCommentClick(post.id) },
-                    onBookmarkClick = { onBookmarkClick(post.id) },
+                    onBookmarkClick = { onBookmarkClick(post.id) },                    onAuthorClick = { onAuthorClick(post.author.id) },
                     onPlayToggle = { onPlayToggle(post.id) },
                     onMuteToggle = { onMuteToggle(post.id) }
                 )
@@ -119,20 +120,20 @@ fun HomeScreen(
                     post = post,
                     onLikeClick = { onLikeClick(post.id) },
                     onCommentClick = { onCommentClick(post.id) },
-                    onBookmarkClick = { onBookmarkClick(post.id) }
+                    onBookmarkClick = { onBookmarkClick(post.id) },                    onAuthorClick = { onAuthorClick(post.author.id) }
                 )
                 PostFormat.CHATTER -> ChatterPostCard(
                     post = post,
                     onLikeClick = { onLikeClick(post.id) },
                     onCommentClick = { onCommentClick(post.id) },
                     onRepostClick = { onRepostClick(post.id) },
-                    onBookmarkClick = { onBookmarkClick(post.id) }
+                    onBookmarkClick = { onBookmarkClick(post.id) },                    onAuthorClick = { onAuthorClick(post.author.id) }
                 )
                 PostFormat.FORUM -> ForumPostCard(
                     post = post,
                     onVote = { dir -> onVoteClick(post.id, dir) },
                     onCommentClick = { onCommentClick(post.id) },
-                    onBookmarkClick = { onBookmarkClick(post.id) }
+                    onBookmarkClick = { onBookmarkClick(post.id) },                    onAuthorClick = { onAuthorClick(post.author.id) }
                 )
             }
         }

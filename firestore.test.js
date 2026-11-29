@@ -281,3 +281,49 @@ test("A signed-in viewer can record one view for an active story", async () => {
     viewedAt: new Date()
   }));
 });
+
+// Username release and follow graph
+test("Owner can release (delete) own username reservation", async () => {
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await context.firestore().collection("usernames").doc("alice_old").set({ uid: ALICE_UID, username: "alice_old" });
+  });
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  await assertSucceeds(aliceDb.collection("usernames").doc("alice_old").delete());
+});
+
+test("User cannot delete someone else's username reservation", async () => {
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await context.firestore().collection("usernames").doc("bob_ross").set({ uid: BOB_UID, username: "bob_ross" });
+  });
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  await assertFails(aliceDb.collection("usernames").doc("bob_ross").delete());
+});
+
+test("User can follow and unfollow another user", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const batch = aliceDb.batch();
+  batch.set(aliceDb.doc(`users/${BOB_UID}/followers/${ALICE_UID}`), { uid: ALICE_UID });
+  batch.set(aliceDb.doc(`users/${ALICE_UID}/following/${BOB_UID}`), { uid: BOB_UID });
+  await assertSucceeds(batch.commit());
+
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  await assertSucceeds(bobDb.collection(`users/${BOB_UID}/followers`).get());
+
+  const unfollow = aliceDb.batch();
+  unfollow.delete(aliceDb.doc(`users/${BOB_UID}/followers/${ALICE_UID}`));
+  unfollow.delete(aliceDb.doc(`users/${ALICE_UID}/following/${BOB_UID}`));
+  await assertSucceeds(unfollow.commit());
+});
+
+test("User cannot fake a follower or follow themselves", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  await assertFails(aliceDb.doc(`users/${ALICE_UID}/followers/${BOB_UID}`).set({ uid: BOB_UID }));
+  await assertFails(aliceDb.doc(`users/${ALICE_UID}/followers/${ALICE_UID}`).set({ uid: ALICE_UID }));
+  await assertFails(aliceDb.doc(`users/${ALICE_UID}/following/${ALICE_UID}`).set({ uid: ALICE_UID }));
+  await assertFails(aliceDb.doc(`users/${BOB_UID}/following/${ALICE_UID}`).set({ uid: ALICE_UID }));
+});
+
+test("Signed-out visitors cannot read follower lists", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  await assertFails(unauthDb.collection(`users/${BOB_UID}/followers`).get());
+});

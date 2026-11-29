@@ -2,21 +2,30 @@ package com.example.ui.viewmodel
 
 import android.app.Application
 import android.net.Uri
-import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.auth.AuthErrorMapper
+import com.example.data.auth.AuthValidation
+import com.example.data.firebase.FollowCounts
 import com.example.data.firebase.OmniAuthRepository
 import com.example.data.firebase.OmniFirestoreRepository
+import com.example.data.firebase.OmniSocialRepository
 import com.example.data.firebase.OmniStorageRepository
 import com.example.data.model.FeedPost
 import com.example.data.model.PostFormat
 import com.example.data.model.UserProfile
+import com.example.util.ImageCompressor
 import com.google.firebase.auth.FirebaseAuth
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -27,243 +36,199 @@ enum class ProfileMediaTab {
 }
 
 data class ProfileUiState(
-    val userProfile: UserProfile = UserProfile(
-        uid = "default_user",
-        display_name = "bishal gc",
-        full_name = "bishal gc",
-        username = "bishal",
-        bio = "Digital Creator & Filmmaker 🎬 | Exploring AI & OmniBox",
-        avatar_url = "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=400&q=80"
-    ),
+    val isSignedIn: Boolean = false,
+    val isLoading: Boolean = true,
+    val userProfile: UserProfile = UserProfile(),
     val selectedTab: ProfileMediaTab = ProfileMediaTab.MY_VIDEOS,
     val userVideos: List<FeedPost> = emptyList(),
     val userPhotos: List<FeedPost> = emptyList(),
     val savedPosts: List<FeedPost> = emptyList(),
-    val postsCount: Int = 12,
-    val followersCount: String = "1.2k",
-    val followingCount: String = "388",
+    val postsCount: Int = 0,
+    val followCounts: FollowCounts = FollowCounts(),
     val isUploadingAvatar: Boolean = false,
-    val avatarUploadSuccessMessage: String? = null,
+    val isSaving: Boolean = false,
+    val message: String? = null,
     val errorMessage: String? = null,
     val activePlayingVideo: FeedPost? = null,
     val isEditingProfile: Boolean = false
 )
 
+private data class TransientState(
+    val isUploadingAvatar: Boolean = false,
+    val isSaving: Boolean = false,
+    val message: String? = null,
+    val errorMessage: String? = null,
+    val activePlayingVideo: FeedPost? = null,
+    val isEditingProfile: Boolean = false,
+    val followCounts: FollowCounts = FollowCounts()
+)
+
+/** The signed-in user's own profile: data, posts, photo upload and edits. */
+@OptIn(ExperimentalCoroutinesApi::class)
 class ProfileViewModel(application: Application) : AndroidViewModel(application) {
     private val auth: FirebaseAuth = FirebaseAuth.getInstance()
     private val firestoreRepo = OmniFirestoreRepository(application)
     private val storageRepo = OmniStorageRepository(application)
     private val authRepo = OmniAuthRepository(application)
+    private val socialRepo = OmniSocialRepository(application)
 
-    private val _selectedTab = MutableStateFlow(ProfileMediaTab.MY_VIDEOS)
-    private val _isUploadingAvatar = MutableStateFlow(false)
-    private val _avatarUploadSuccessMessage = MutableStateFlow<String?>(null)
-    private val _errorMessage = MutableStateFlow<String?>(null)
-    private val _activePlayingVideo = MutableStateFlow<FeedPost?>(null)
-    private val _isEditingProfile = MutableStateFlow(false)
+    private val selectedTab = MutableStateFlow(ProfileMediaTab.MY_VIDEOS)
+    private val transient = MutableStateFlow(TransientState())
 
-    private val currentUid: String
-        get() = auth.currentUser?.uid ?: ""
+    /** Follows sign-in / sign-out, so the screen never shows a previous user's data. */
+    private val uidFlow = callbackFlow {
+        val listener = FirebaseAuth.AuthStateListener { trySend(it.currentUser?.uid.orEmpty()) }
+        auth.addAuthStateListener(listener)
+        awaitClose { auth.removeAuthStateListener(listener) }
+    }.distinctUntilChanged()
 
-    // Real-time user profile
-    private val _profileFlow = firestoreRepo.observeUserProfile(currentUid)
+    private val profileFlow = uidFlow.flatMapLatest { uid ->
+        if (uid.isBlank()) flowOf(null) else socialRepo.observeProfile(uid)
+    }
 
-    // Real-time user posts from Firestore
-    private val _userPostsFlow = firestoreRepo.observeUserPosts(currentUid)
-
-    // All posts
-    private val _allPostsFlow = firestoreRepo.observePosts()
-
-    data class SecondaryProfileState(
-        val isUploading: Boolean,
-        val activeVideo: FeedPost?,
-        val isEditing: Boolean
-    )
-
-    private val _secondaryStateFlow = combine(
-        _isUploadingAvatar,
-        _activePlayingVideo,
-        _isEditingProfile
-    ) { isUploading, activeVideo, isEditing ->
-        SecondaryProfileState(isUploading, activeVideo, isEditing)
+    private val postsFlow = uidFlow.flatMapLatest { uid ->
+        if (uid.isBlank()) flowOf(emptyList()) else firestoreRepo.observeUserPosts(uid)
     }
 
     val uiState: StateFlow<ProfileUiState> = combine(
-        _selectedTab,
-        _profileFlow,
-        _userPostsFlow,
-        _allPostsFlow,
-        _secondaryStateFlow
-    ) { selectedTab, profile, userPostDocs, allPostDocs, secondaryState ->
-        val isUploading = secondaryState.isUploading
-        val activeVideo = secondaryState.activeVideo
-        val isEditing = secondaryState.isEditing
-        val defaultProfile = UserProfile(
-            uid = currentUid.ifBlank { "bishal_uid" },
-            display_name = "bishal gc",
-            full_name = "bishal gc",
-            username = "bishal",
-            bio = "Digital Creator & Filmmaker 🎬 | Exploring AI & OmniBox",
-            avatar_url = "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=400&q=80"
-        )
-
-        val activeProfile = profile ?: defaultProfile
-        val mappedUserPosts = userPostDocs.map { it.toFeedPost(currentUserId = currentUid) }
-        val mappedAllPosts = allPostDocs.map { it.toFeedPost(currentUserId = currentUid) }
-
-        // Filter user uploaded videos
-        val videos = mappedUserPosts.filter { post ->
-            post.format == PostFormat.TUBE || post.videoDuration != null || post.mediaUrls.any { url ->
-                url.endsWith(".mp4", ignoreCase = true) || url.contains("video", ignoreCase = true)
-            }
-        }.ifEmpty {
-            listOf(
-                FeedPost(
-                    id = "bishal_vid_1",
-                    author = activeProfile.toAppUser(),
-                    format = PostFormat.TUBE,
-                    title = "Neon Cyberpunk Nights in Tokyo",
-                    body = "Shooting with anamorphic lenses and dynamic neon lighting ✨",
-                    mediaUrls = listOf("https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4"),
-                    videoDuration = "0:30",
-                    likeCount = 342,
-                    commentCount = 48,
-                    viewCount = "14.8k"
-                ),
-                FeedPost(
-                    id = "bishal_vid_2",
-                    author = activeProfile.toAppUser(),
-                    format = PostFormat.TUBE,
-                    title = "Cinematic Drone Reel 2026",
-                    body = "Mountain ranges and ocean vistas in 4K HDR",
-                    mediaUrls = listOf("https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerEscapes.mp4"),
-                    videoDuration = "0:45",
-                    likeCount = 512,
-                    commentCount = 64,
-                    viewCount = "22.3k"
-                ),
-                FeedPost(
-                    id = "bishal_vid_3",
-                    author = activeProfile.toAppUser(),
-                    format = PostFormat.TUBE,
-                    title = "SoundLab 3D Audio Demo",
-                    body = "Testing spatial binaural audio synthesizer in OmniBox",
-                    mediaUrls = listOf("https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerFun.mp4"),
-                    videoDuration = "0:25",
-                    likeCount = 189,
-                    commentCount = 23,
-                    viewCount = "8.1k"
-                )
-            )
+        uidFlow,
+        profileFlow,
+        postsFlow,
+        selectedTab,
+        transient
+    ) { uid, profile, postDocs, tab, t ->
+        val posts = postDocs
+            .sortedByDescending { it.createdAt?.seconds ?: 0L }
+            .map { it.toFeedPost(currentUserId = uid) }
+        val videos = posts.filter { post ->
+            post.format == PostFormat.TUBE || post.videoDuration != null ||
+                post.mediaUrls.any { it.endsWith(".mp4", ignoreCase = true) || it.contains("/video/") }
         }
-
-        // Filter user photos
-        val photos = mappedUserPosts.filter { it.format == PostFormat.SNAP }.ifEmpty {
-            listOf(
-                FeedPost(
-                    id = "bishal_photo_1",
-                    author = activeProfile.toAppUser(),
-                    format = PostFormat.SNAP,
-                    title = "Golden Hour Portrait",
-                    body = "Natural light shot on 85mm f/1.4",
-                    mediaUrls = listOf("https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=600&q=80"),
-                    likeCount = 280,
-                    commentCount = 31,
-                    viewCount = "5.4k"
-                ),
-                FeedPost(
-                    id = "bishal_photo_2",
-                    author = activeProfile.toAppUser(),
-                    format = PostFormat.SNAP,
-                    title = "Cyber Setup 2026",
-                    body = "Triple OLED monitor minimal workspace",
-                    mediaUrls = listOf("https://images.unsplash.com/photo-1526738549149-8e07eca6c147?auto=format&fit=crop&w=600&q=80"),
-                    likeCount = 412,
-                    commentCount = 57,
-                    viewCount = "11.2k"
-                )
-            )
-        }
-
-        // Saved bookmarks
-        val saved = mappedAllPosts.take(4)
-
+        val photos = posts.filter { it.format == PostFormat.SNAP && it !in videos }
         ProfileUiState(
-            userProfile = activeProfile.copy(
-                display_name = activeProfile.display_name.ifBlank { "bishal gc" },
-                full_name = activeProfile.full_name.ifBlank { "bishal gc" },
-                username = activeProfile.username.ifBlank { "bishal" },
-                bio = activeProfile.bio.ifBlank { "Digital Creator & Filmmaker 🎬 | Exploring AI & OmniBox" }
-            ),
-            selectedTab = selectedTab,
+            isSignedIn = uid.isNotBlank(),
+            isLoading = uid.isNotBlank() && profile == null,
+            userProfile = profile ?: UserProfile(uid = uid),
+            selectedTab = tab,
             userVideos = videos,
             userPhotos = photos,
-            savedPosts = saved,
-            postsCount = (videos.size + photos.size).coerceAtLeast(1),
-            followersCount = "1.2k",
-            followingCount = "388",
-            isUploadingAvatar = isUploading,
-            activePlayingVideo = activeVideo,
-            isEditingProfile = isEditing
+            savedPosts = emptyList(),
+            postsCount = posts.size,
+            followCounts = t.followCounts,
+            isUploadingAvatar = t.isUploadingAvatar,
+            isSaving = t.isSaving,
+            message = t.message,
+            errorMessage = t.errorMessage,
+            activePlayingVideo = t.activePlayingVideo,
+            isEditingProfile = t.isEditingProfile
         )
-    }.stateIn(
-        viewModelScope,
-        SharingStarted.WhileSubscribed(5000),
-        ProfileUiState()
-    )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ProfileUiState())
+
+    init {
+        viewModelScope.launch {
+            uidFlow.collect { uid -> refreshCounts(uid) }
+        }
+    }
+
+    private suspend fun refreshCounts(uid: String = auth.currentUser?.uid.orEmpty()) {
+        val counts = socialRepo.getFollowCounts(uid)
+        transient.value = transient.value.copy(followCounts = counts)
+    }
+
+    fun refresh() {
+        viewModelScope.launch { refreshCounts() }
+    }
 
     fun onTabSelected(tab: ProfileMediaTab) {
-        _selectedTab.value = tab
+        selectedTab.value = tab
     }
 
     fun openVideoPlayer(post: FeedPost) {
-        _activePlayingVideo.value = post
+        transient.value = transient.value.copy(activePlayingVideo = post)
     }
 
     fun closeVideoPlayer() {
-        _activePlayingVideo.value = null
+        transient.value = transient.value.copy(activePlayingVideo = null)
     }
 
     fun toggleEditProfile(show: Boolean) {
-        _isEditingProfile.value = show
+        transient.value = transient.value.copy(isEditingProfile = show, errorMessage = null)
     }
 
-    /**
-     * Uploads new profile photo directly to Firebase Cloud Storage at `users/{uid}/profile.jpg`
-     * and immediately updates Firestore document `users/{uid}`.
-     */
+    fun clearMessages() {
+        transient.value = transient.value.copy(message = null, errorMessage = null)
+    }
+
+    /** Compresses the picked photo, uploads it to Storage and saves the new URL on the profile. */
     fun uploadProfilePhoto(uri: Uri) {
-        val uid = currentUid.ifBlank { "bishal_uid" }
+        val uid = auth.currentUser?.uid ?: run {
+            transient.value = transient.value.copy(errorMessage = "Log in to change your photo")
+            return
+        }
         viewModelScope.launch {
-            _isUploadingAvatar.value = true
-            _errorMessage.value = null
-            _avatarUploadSuccessMessage.value = null
-
-            try {
-                // 1. Upload to Firebase Storage: users/{uid}/profile.jpg
-                val uploadResult = storageRepo.uploadProfilePhoto(uri, uid)
-                val downloadUrl = uploadResult.getOrNull()
-
-                if (downloadUrl != null) {
-                    // 2. Update Firestore immediately
-                    authRepo.updateUserProfile(avatarUrl = downloadUrl)
-                    _avatarUploadSuccessMessage.value = "Profile photo updated successfully!"
-                } else {
-                    _errorMessage.value = "Upload failed: ${uploadResult.exceptionOrNull()?.message}"
+            transient.value = transient.value.copy(isUploadingAvatar = true, errorMessage = null, message = null)
+            val result = ImageCompressor.compressForAvatar(getApplication(), uri)
+                .mapCatching { compressed -> storageRepo.uploadProfilePhoto(compressed, uid).getOrThrow() }
+                .mapCatching { url ->
+                    // Cache-bust: the storage path is fixed (profile.jpg), so add a version to the URL.
+                    val versioned = if (url.contains("?")) "$url&v=${System.currentTimeMillis()}" else "$url?v=${System.currentTimeMillis()}"
+                    authRepo.updateUserProfile(avatarUrl = versioned).getOrThrow()
                 }
-            } catch (e: Exception) {
-                Log.e("ProfileViewModel", "Error updating profile photo: ${e.message}", e)
-                _errorMessage.value = e.message ?: "Failed to upload photo"
-            } finally {
-                _isUploadingAvatar.value = false
-            }
+            transient.value = transient.value.copy(
+                isUploadingAvatar = false,
+                message = if (result.isSuccess) "Profile photo updated" else null,
+                errorMessage = result.exceptionOrNull()?.let { AuthErrorMapper.messageFor(it) }
+            )
         }
     }
 
-    fun updateProfileDetails(displayName: String, bio: String) {
+    fun removeProfilePhoto() {
         viewModelScope.launch {
-            authRepo.updateUserProfile(fullName = displayName.trim(), bio = bio.trim())
-            _isEditingProfile.value = false
+            val result = authRepo.removeAvatar()
+            transient.value = transient.value.copy(
+                message = if (result.isSuccess) "Profile photo removed" else null,
+                errorMessage = result.exceptionOrNull()?.let { AuthErrorMapper.messageFor(it) }
+            )
         }
     }
+
+    /** Saves the edit-profile form. Username changes go through the reservation transaction. */
+    fun saveProfile(name: String, username: String, bio: String, privateAccount: Boolean, onDone: () -> Unit = {}) {
+        val nameError = AuthValidation.nameError(name)
+        val handleError = AuthValidation.handleError(username)
+        val bioError = AuthValidation.bioError(bio)
+        val firstError = nameError ?: handleError ?: bioError
+        if (firstError != null) {
+            transient.value = transient.value.copy(errorMessage = firstError)
+            return
+        }
+        viewModelScope.launch {
+            transient.value = transient.value.copy(isSaving = true, errorMessage = null, message = null)
+            val current = uiState.value.userProfile
+            val newHandle = AuthValidation.normalizeHandle(username)
+            val result = runCatching {
+                if (newHandle != current.username) authRepo.changeUsername(newHandle).getOrThrow()
+                authRepo.updateUserProfile(
+                    fullName = name.trim(),
+                    bio = bio.trim(),
+                    privateAccount = privateAccount
+                ).getOrThrow()
+            }
+            transient.value = transient.value.copy(
+                isSaving = false,
+                isEditingProfile = if (result.isSuccess) false else transient.value.isEditingProfile,
+                message = if (result.isSuccess) "Profile saved" else null,
+                errorMessage = result.exceptionOrNull()?.let { AuthErrorMapper.messageFor(it) }
+            )
+            if (result.isSuccess) onDone()
+        }
+    }
+
+    /** Kept for older callers. */
+    fun updateProfileDetails(displayName: String, bio: String) {
+        val p = uiState.value.userProfile
+        saveProfile(displayName, p.username, bio, p.private_account)
+    }
+
+    fun validateHandle(raw: String) = authRepo.validateHandleInRealTime(raw)
 }
