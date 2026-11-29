@@ -1,13 +1,13 @@
 # Bbiso Backend
 
-Node.js/Express API for the Bbiso Android app.
+The Render-hosted Express API is the application's only data backend. MongoDB Atlas stores profiles, posts, stories, likes, bookmarks, comments, follows, chats, messages and forum records. Firebase is used only for Google Authentication identity verification.
 
 ## Environment
 - `MONGO_URI`: MongoDB Atlas connection string for database `bbiso`.
-- `JWT_SECRET`: long random secret (32+ characters) for legacy backend sessions.
+- `JWT_SECRET`: random secret of at least 32 characters for Bbiso API sessions.
+- `FIREBASE_PROJECT_ID`: Firebase project ID used only to verify Google/Firebase ID tokens.
 - `CORS_ORIGIN`: optional comma-separated allowed origins.
-- `FIREBASE_PROJECT_ID`: Firebase project ID used to verify Android Firebase ID tokens.
-- `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`: Cloudinary credentials. The API secret must exist only in Render environment variables, never in the Android app or Git repository.
+- `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`: Cloudinary credentials. The API secret must remain in Render/Cloudflare secrets and never ship in the Android APK.
 
 ## Run
 ```bash
@@ -16,19 +16,22 @@ npm start
 npm test
 ```
 
-Health check: `GET /health`
+Health check: `GET /health`.
 
-Auth: `POST /api/auth/register`, `POST /api/auth/login`, `GET /api/auth/me` (legacy backend Bearer token).
+## Authentication
+- `POST /api/auth/google`: verifies the Firebase ID token for the Google-signed-in user, creates/links the MongoDB user, and returns a Bbiso API JWT.
+- All application data endpoints use the Bbiso API JWT.
+- No Firestore, Firebase Storage, email/password authentication, or Firebase database is used by the app.
 
-Forum: `GET /api/forum`, `POST /api/forum`, `POST /api/forum/:id/replies`.
+## MongoDB API
+- Profiles: `GET /api/users/me`, `GET /api/users/:uid`, `PATCH /api/users/me`, `PATCH /api/users/me/handle`, `DELETE /api/users/me`.
+- Discovery and social graph: `GET /api/users/search`, `GET /api/users/handle-availability`, `POST/DELETE /api/users/:uid/follow`, `GET /api/users/:uid/follow-status`, `GET /api/users/:uid/follow-counts`.
+- Feed: `GET/POST /api/posts`, `POST/DELETE /api/posts/:id/like`, `POST/DELETE /api/posts/:id/bookmark`, `GET/POST /api/posts/:id/comments`.
+- Stories: `GET/POST /api/stories`, `POST /api/stories/:id/views`. Stories expire after 24 hours.
+- Chats: `GET/POST /api/chats`, `GET/POST /api/chats/:id/messages`.
+- Forum: `GET/POST /api/forum`, `POST /api/forum/:id/replies`.
 
-## Signed media upload
-`POST /api/media/upload-signature` requires a Firebase ID token in the Bearer header. JSON body:
+## Media pipeline
+`POST /api/media/upload-signature` verifies the Firebase ID token (Google Auth identity only) and returns a UID-scoped Cloudinary upload ticket. Android uploads the media bytes directly to Cloudinary. The app then saves the media URL and metadata to MongoDB through Render. Cloudflare Worker provides the primary upload-signature endpoint; Render is the fallback. Supported purposes are `post`, `story`, and `avatar`.
 
-```json
-{ "mediaType": "video", "purpose": "post" }
-```
-
-The response contains a signature scoped to the authenticated Firebase UID and either the `posts` or `stories` folder. Android uploads media bytes directly to Cloudinary; Render does not proxy the video file. The Android client must enforce `maxBytes`, use the returned `resourceType`, and publish post/story metadata only after Cloudinary confirms upload success.
-
-The connected Cloudinary Free account currently reports a 100 MiB video upload maximum and a 10 MiB image upload maximum. Account quotas and limits may change.
+The Cloudinary API secret must never be present in Android source, APK, or Git.
