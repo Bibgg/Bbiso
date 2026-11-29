@@ -48,7 +48,7 @@ class OmniSocialRepository(context: Context) {
         val handle = AuthValidation.normalizeHandle(rawHandle)
         if (handle.isBlank()) return null
         return try {
-            val items = api.request("/api/users/search?q=$handle&limit=1").optJSONArray("items")
+            val items = api.request("/api/users/search?q=$handle&limit=1&exact=true").optJSONArray("items")
             items?.optJSONObject(0)?.optString("uid")?.takeIf(String::isNotBlank)
         } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
     }
