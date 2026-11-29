@@ -39,6 +39,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -95,6 +96,8 @@ fun OmniInlineVideoPlayer(
     var isFirstFrameRendered by remember { mutableStateOf(false) }
     var isBuffering by remember { mutableStateOf(false) }
     var hasPlaybackError by remember { mutableStateOf(false) }
+    var playbackErrorText by remember { mutableStateOf<String?>(null) }
+    val latestIsPlaying by rememberUpdatedState(isPlaying)
 
     // Parse URI (supports content://, file://, and http/https://)
     val parsedUri = remember(videoUrl) {
@@ -107,25 +110,23 @@ fun OmniInlineVideoPlayer(
         } else null
     }
 
-    // Determine if the URL is playable as a video vs a static image
+    // Video posts may use signed query strings or extension-less CDN paths.
     val isPlayableVideo = remember(parsedUri) {
         if (parsedUri == null) false
         else {
-            val uriStr = parsedUri.toString().lowercase()
             val scheme = parsedUri.scheme?.lowercase() ?: ""
-            // All local picked media (content:// or file://) or explicit video files/streams
-            scheme == "content" ||
-            scheme == "file" ||
-            scheme == "android.resource" ||
-            scheme == "rawresource" ||
-            uriStr.endsWith(".mp4") ||
-            uriStr.endsWith(".webm") ||
-            uriStr.endsWith(".mkv") ||
-            uriStr.endsWith(".m3u8") ||
-            uriStr.endsWith(".mov") ||
-            uriStr.endsWith(".3gp") ||
-            uriStr.contains("/video/")
+            scheme == "http" || scheme == "https" ||
+                scheme == "content" || scheme == "file" ||
+                scheme == "android.resource" || scheme == "rawresource"
         }
+    }
+
+    // Reset error/frame state if a LazyColumn reuses this player for another URL.
+    LaunchedEffect(videoUrl) {
+        isFirstFrameRendered = false
+        isBuffering = false
+        hasPlaybackError = false
+        playbackErrorText = null
     }
 
     // Media3 Audio Attributes (optimized for movie/speech with active audio track selection)
@@ -167,7 +168,7 @@ fun OmniInlineVideoPlayer(
                 .apply {
                     setAudioAttributes(audioAttributes, /* handleAudioFocus= */ false)
                     volume = if (isMuted) 0f else 1f
-                    repeatMode = Player.REPEAT_MODE_ALL
+                    repeatMode = Player.REPEAT_MODE_ONE
 
                     // Ensure audio track selection is permanently enabled
                     trackSelectionParameters = trackSelectionParameters
@@ -191,14 +192,15 @@ fun OmniInlineVideoPlayer(
             override fun onRenderedFirstFrame() {
                 isFirstFrameRendered = true
                 hasPlaybackError = false
+                playbackErrorText = null
                 isBuffering = false
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
                 isBuffering = playbackState == Player.STATE_BUFFERING
                 if (playbackState == Player.STATE_READY) {
-                    isFirstFrameRendered = true
                     hasPlaybackError = false
+                    playbackErrorText = null
                     exoPlayer?.let { player ->
                         if (player.audioSessionId != C.AUDIO_SESSION_ID_UNSET) {
                             OmniAudioEngine.attachAudioSession(player.audioSessionId)
@@ -215,6 +217,7 @@ fun OmniInlineVideoPlayer(
 
             override fun onPlayerError(error: PlaybackException) {
                 hasPlaybackError = true
+                playbackErrorText = error.errorCodeName.replace("_", " ").lowercase()
                 isBuffering = false
             }
         }
@@ -271,7 +274,7 @@ fun OmniInlineVideoPlayer(
                     exoPlayer?.pause()
                 }
                 Lifecycle.Event.ON_RESUME -> {
-                    if (isPlaying) {
+                    if (latestIsPlaying) {
                         exoPlayer?.play()
                     }
                 }
@@ -312,6 +315,9 @@ fun OmniInlineVideoPlayer(
                 factory = { ctx ->
                     PlayerView(ctx).apply {
                         useController = false
+                        setSurfaceType(PlayerView.SURFACE_TYPE_TEXTURE_VIEW)
+                        setKeepContentOnPlayerReset(true)
+                        setShowBuffering(PlayerView.SHOW_BUFFERING_ALWAYS)
                         this.resizeMode = resizeMode
                         setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
                         player = exoPlayer
@@ -339,7 +345,7 @@ fun OmniInlineVideoPlayer(
 
         // 2. Poster / Fallback Display
         // Shows thumbnail until the first frame renders, or as fallback if the URL is a photo
-        val shouldShowPoster = !isPlayableVideo || (!isFirstFrameRendered && !isPlaying)
+        val shouldShowPoster = !isPlayableVideo || !isFirstFrameRendered
         if (shouldShowPoster) {
             val posterModel = thumbnailUrl ?: if (!isPlayableVideo) videoUrl else null
             if (posterModel != null) {
@@ -362,6 +368,7 @@ fun OmniInlineVideoPlayer(
                         hasPlaybackError = false
                         exoPlayer?.prepare()
                         exoPlayer?.play()
+                        playbackErrorText = null
                     }
                     .padding(horizontal = 14.dp, vertical = 8.dp),
                 contentAlignment = Alignment.Center
@@ -375,7 +382,7 @@ fun OmniInlineVideoPlayer(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "Tap to Reload Video",
+                        text = playbackErrorText?.let { "Playback error: $it · Tap to retry" } ?: "Tap to Reload Video",
                         color = Color.White,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium
