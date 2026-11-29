@@ -50,7 +50,7 @@ class UserProfileViewModel(application: Application, private val uid: String) : 
     private val profileFlow = social.observeProfile(uid).onEach { profileLoaded.value = true }
     private val postsFlow = if (uid.isBlank()) kotlinx.coroutines.flow.flowOf(emptyList()) else
         backend.observeUserPosts(uid).map { docs ->
-            docs.sortedByDescending { it.createdAt?.seconds ?: 0L }.map { it.toFeedPost(currentUserId = social.currentUid) }
+            docs.sortedByDescending { it.createdAt?.time ?: 0L }.map { it.toFeedPost(currentUserId = social.currentUid) }
         }
 
     val uiState: StateFlow<UserProfileUiState> = combine(profileFlow, postsFlow, follow, profileLoaded) { profile, posts, f, loaded ->
