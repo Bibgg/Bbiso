@@ -6,6 +6,8 @@ import com.example.data.model.OmniChatMessageDocument
 import com.example.data.model.OmniPostDocument
 import com.example.data.model.OmniStoryDocument
 import com.example.data.model.UserProfile
+import com.example.data.model.Comment
+import com.example.data.model.User
 import com.google.firebase.Timestamp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -188,6 +190,26 @@ class OmniBackendRepository(private val context: Context) {
         api.request("/api/posts/$postId/bookmark", if (isBookmarkedNow) "POST" else "DELETE")
         Result.success(Unit)
     } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
+
+    suspend fun getComments(postId: String): List<Comment> = try {
+        val items = api.publicRequest("/api/posts/$postId/comments").optJSONArray("items") ?: JSONArray()
+        (0 until items.length()).mapNotNull { index ->
+            items.optJSONObject(index)?.let { item ->
+                val handle = item.optString("authorHandle")
+                Comment(
+                    id = item.optString("id", item.optString("_id")),
+                    author = User(
+                        id = item.optString("authorUid"),
+                        username = if (handle.startsWith("@")) handle else "@$handle",
+                        displayName = item.optString("authorName", "Bbiso User"),
+                        avatarUrl = item.optString("authorAvatarUrl")
+                    ),
+                    text = item.optString("body"),
+                    timestamp = "Just now"
+                )
+            }
+        }
+    } catch (e: CancellationException) { throw e } catch (_: Exception) { emptyList() }
 
     suspend fun createComment(postId: String, parentId: String?, text: String): Result<Unit> = try {
         val body = JSONObject().put("body", text).put("parentId", parentId ?: JSONObject.NULL)
