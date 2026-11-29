@@ -607,9 +607,11 @@ private fun ProfileMediaGridItem(
             )
             Spacer(modifier = Modifier.width(3.dp))
             Text(
-                text = post.viewCount.toString(),
+                text = "${post.viewCount} views · ${post.likeCount} likes · ${post.commentCount} comments · ${post.shareCount} shares",
                 color = Color.White,
-                fontSize = 11.sp,
+                fontSize = 8.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 fontWeight = FontWeight.Bold
             )
         }

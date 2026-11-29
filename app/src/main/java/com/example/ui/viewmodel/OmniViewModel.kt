@@ -157,7 +157,7 @@ class OmniViewModel @JvmOverloads constructor(
                             isBookmarked = _userBookmarkedPostIds.value.contains(doc.postId),
                             comments = old?.comments.orEmpty(),
                             commentsLoadError = old?.commentsLoadError,
-                            commentCount = maxOf(doc.commentsCount.toInt(), old?.commentCount ?: 0),
+                            commentCount = if (old?.comments?.any { it.id.startsWith("pending_") } == true) maxOf(doc.commentsCount.toInt(), old.commentCount) else doc.commentsCount.toInt(),
                             likeCount = doc.likesCount.toInt(),
                             shareCount = doc.sharesCount.toInt(),
                             repostCount = doc.sharesCount.toInt(),

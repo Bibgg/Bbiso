@@ -524,12 +524,18 @@ app.post("/api/posts/:id/views", requireAuth, async (req, res, next) => {
   try {
     const post = await Post.findById(req.params.id).select("_id").lean();
     if (!post) return res.status(404).json({ error: "Post not found" });
-    const result = await PostView.updateOne(
-      { postId: post._id, userId: req.user._id },
-      { $setOnInsert: { postId: post._id, userId: req.user._id } },
-      { upsert: true }
-    );
-    if (result.upsertedCount) await Post.updateOne({ _id: post._id }, { $inc: { viewsCount: 1 } });
+    let inserted = false;
+    try {
+      const result = await PostView.updateOne(
+        { postId: post._id, userId: req.user._id },
+        { $setOnInsert: { postId: post._id, userId: req.user._id } },
+        { upsert: true }
+      );
+      inserted = result.upsertedCount === 1;
+    } catch (error) {
+      if (error?.code !== 11000) throw error; // concurrent duplicate: already counted
+    }
+    if (inserted) await Post.updateOne({ _id: post._id }, { $inc: { viewsCount: 1 } });
     const updated = await Post.findById(post._id).select("viewsCount").lean();
     return res.json({ viewed: true, viewsCount: updated?.viewsCount ?? 0 });
   } catch (e) { next(e); }
