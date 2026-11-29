@@ -90,6 +90,13 @@ test("signature matches the old Node backend algorithm", async () => {
   assert.equal(await createCloudinarySignature(params, "shh"), expected);
 });
 
+test("avatar upload ticket uses the avatar folder", async () => {
+  const t = await createUploadTicket({ uid: "u", mediaType: "image", purpose: "avatar", env, now: () => 1700000000000, uuid: () => "avatar-id" });
+  assert.equal(t.folder, "bbiso/users/u/avatars");
+  assert.equal(t.resourceType, "image");
+  assert.equal(t.maxBytes, 10 * 1024 * 1024);
+});
+
 test("story tickets expire in 24 hours", async () => {
   const t = await createUploadTicket({ uid: "u", mediaType: "video", purpose: "story", env, now: () => 1700000000000, uuid: () => "id" });
   assert.equal(t.expiresAt, 1700000000 + 86400);
