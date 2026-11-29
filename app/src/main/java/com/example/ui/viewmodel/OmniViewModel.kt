@@ -5,7 +5,7 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.firebase.OmniAuthRepository
-import com.example.data.firebase.OmniFirestoreRepository
+import com.example.data.firebase.OmniBackendRepository
 import com.example.data.firebase.OmniSessionManager
 import com.example.data.firebase.OmniStorageRepository
 import com.example.data.firebase.MediaPipelineResult
@@ -72,7 +72,7 @@ class OmniViewModel @JvmOverloads constructor(
 
     val sessionManager = OmniSessionManager(application)
     val authRepository = OmniAuthRepository(application)
-    val firestoreRepository = OmniFirestoreRepository(application)
+    val backendRepository = OmniBackendRepository(application)
     val storageRepository = OmniStorageRepository(application)
 
     private val _activeTab = MutableStateFlow(OmniTab.HOME)
@@ -112,7 +112,7 @@ class OmniViewModel @JvmOverloads constructor(
         viewModelScope.launch {
             sessionManager.currentUser.collect { firebaseUser ->
                 if (firebaseUser != null) {
-                    val profile = firestoreRepository.getUserProfile(firebaseUser.uid)
+                    val profile = backendRepository.getUserProfile(firebaseUser.uid)
                     _userProfile.value = profile
                     sessionManager.updateCachedProfile(profile)
                 } else {
@@ -130,7 +130,7 @@ class OmniViewModel @JvmOverloads constructor(
                 if (firebaseUser != null) {
                     launch {
                         try {
-                            firestoreRepository.observeUserLikes(firebaseUser.uid).collect { likedSet ->
+                            backendRepository.observeUserLikes(firebaseUser.uid).collect { likedSet ->
                                 _userLikedPostIds.value = likedSet
                                 repository.syncUserInteractions(likedSet, _userBookmarkedPostIds.value)
                             }
@@ -138,7 +138,7 @@ class OmniViewModel @JvmOverloads constructor(
                     }
                     launch {
                         try {
-                            firestoreRepository.observeUserBookmarks(firebaseUser.uid).collect { bookmarkedSet ->
+                            backendRepository.observeUserBookmarks(firebaseUser.uid).collect { bookmarkedSet ->
                                 _userBookmarkedPostIds.value = bookmarkedSet
                                 repository.syncUserInteractions(_userLikedPostIds.value, bookmarkedSet)
                             }
@@ -151,7 +151,7 @@ class OmniViewModel @JvmOverloads constructor(
         // Real-time listener for active Firestore stories (Cloudinary media expires after 24 hours).
         viewModelScope.launch {
             try {
-                firestoreRepository.observeStories().collect { storyDocs ->
+                backendRepository.observeStories().collect { storyDocs ->
                     _cloudStories.value = storyDocs.map { it.toStoryItem() }
                 }
             } catch (_: Exception) {
@@ -162,7 +162,7 @@ class OmniViewModel @JvmOverloads constructor(
         // Real-time listener for Firestore posts
         viewModelScope.launch {
             try {
-                firestoreRepository.observePosts(null).collect { postDocs ->
+                backendRepository.observePosts(null).collect { postDocs ->
                     val feedPosts = postDocs.map { it.toFeedPost(likedPostIds = _userLikedPostIds.value) }
                     _cloudPosts.value = feedPosts
                 }
@@ -282,7 +282,7 @@ class OmniViewModel @JvmOverloads constructor(
         repository.toggleLike(postId)
         viewModelScope.launch {
             try {
-                firestoreRepository.toggleLike(postId, isLikedNow)
+                backendRepository.toggleLike(postId, isLikedNow)
             } catch (e: Exception) {
                 // Handled gracefully
             }
@@ -302,7 +302,7 @@ class OmniViewModel @JvmOverloads constructor(
         repository.toggleBookmark(postId)
         viewModelScope.launch {
             try {
-                firestoreRepository.toggleBookmark(postId, isBookmarkedNow)
+                backendRepository.toggleBookmark(postId, isBookmarkedNow)
             } catch (e: Exception) {
                 // Handled gracefully
             }
@@ -329,7 +329,7 @@ class OmniViewModel @JvmOverloads constructor(
         _activeStory.value = story
         val currentUid = authRepository.getCurrentUser()?.uid
         if (story.expiresAt != null && currentUid != null && currentUid != story.user.id) {
-            viewModelScope.launch { firestoreRepository.markStoryViewed(story.id) }
+            viewModelScope.launch { backendRepository.markStoryViewed(story.id) }
         }
     }
 
@@ -426,7 +426,7 @@ class OmniViewModel @JvmOverloads constructor(
         if (text.isBlank()) return
         repository.addComment(postId, parentId, text.trim())
         viewModelScope.launch {
-            val saved = firestoreRepository.createComment(postId, parentId, text.trim())
+            val saved = backendRepository.createComment(postId, parentId, text.trim())
             if (saved.isFailure) {
                 _effects.emit(OmniEffect.ShowToast("Comment could not be synced: ${saved.exceptionOrNull()?.localizedMessage ?: "try again"}"))
             }
@@ -462,7 +462,7 @@ class OmniViewModel @JvmOverloads constructor(
                     format = format.name,
                     tags = tags
                 )
-                firestoreRepository.createPost(postDoc)
+                backendRepository.createPost(postDoc)
                 _effects.emit(OmniEffect.ShowToast("Published & saved permanently to Bbiso backend!"))
             }
         } else {
