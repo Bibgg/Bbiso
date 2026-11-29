@@ -69,11 +69,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        OmniBackendRepository.setAppForegrounded(true)
         viewModel.onAppForegrounded(true)
         profileViewModel.onAppForegrounded(true)
     }
 
     override fun onStop() {
+        OmniBackendRepository.setAppForegrounded(false)
         viewModel.onAppForegrounded(false)
         profileViewModel.onAppForegrounded(false)
         super.onStop()
