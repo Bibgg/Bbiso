@@ -202,8 +202,7 @@ class CloudinaryUploadRepository(
                             if (!it.isSuccessful) {
                                 val message = try { JSONObject(raw).optString("error").ifBlank { fallbackMessage } }
                                     catch (_: Exception) { fallbackMessage }
-                                if (it.code in 500..599) throw HttpStatusIOException(it.code, message)
-                                throw IOException(message)
+                                throw HttpStatusIOException(it.code, message)
                             }
                             val json = try { JSONObject(raw) } catch (_: Exception) {
                                 throw IOException("The media service returned an invalid response")
