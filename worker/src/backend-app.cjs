@@ -3,7 +3,6 @@ const mongoose = require("mongoose");
 const jwt = require("jsonwebtoken");
 const helmet = require("helmet");
 const cors = require("cors");
-const rateLimit = require("express-rate-limit");
 const { z } = require("zod");
 const { requireFirebaseAuth } = require("./backend-firebase-auth.cjs");
 const { createUploadTicket } = require("./backend-cloudinary-upload.cjs");
@@ -51,8 +50,27 @@ app.use(async (_req, res, next) => {
   }
 });
 
-app.use("/api/auth", rateLimit({ windowMs: 15 * 60 * 1000, limit: 30, standardHeaders: true, legacyHeaders: false }));
-app.use("/api/media/upload-signature", rateLimit({ windowMs: 60 * 60 * 1000, limit: 30, standardHeaders: true, legacyHeaders: false }));
+function cloudflareRateLimit(bindingName, getKey, message) {
+  return async (req, res, next) => {
+    const limiter = runtimeEnv[bindingName];
+    if (!limiter) return res.status(503).json({ error: "Rate limiting is temporarily unavailable" });
+    try {
+      const key = String(getKey(req) || "unknown").slice(0, 256);
+      const result = await limiter.limit({ key });
+      if (!result.success) return res.status(429).json({ error: message });
+      return next();
+    } catch (error) {
+      console.error("Cloudflare rate limiter unavailable:", error?.message || "unknown error");
+      return res.status(503).json({ error: "Rate limiting is temporarily unavailable" });
+    }
+  };
+}
+
+app.use("/api/auth", cloudflareRateLimit(
+  "AUTH_LIMITER",
+  req => req.headers["cf-connecting-ip"] || req.ip,
+  "Too many authentication attempts. Please try again later."
+));
 
 const userSchema = new mongoose.Schema({
   name: { type: String, required: true, trim: true, maxlength: 60 },
@@ -597,7 +615,11 @@ app.post("/api/forum/:id/replies", requireAuth, async (req, res, next) => {
   } catch (e) { next(e); }
 });
 // Firebase ID tokens are verified against Google's published signing certificates.
-app.post("/api/media/upload-signature", firebaseAuth, (req, res) => {
+app.post("/api/media/upload-signature", firebaseAuth, cloudflareRateLimit(
+  "UPLOAD_LIMITER",
+  req => req.firebaseUser.uid,
+  "Too many uploads. Please try again later."
+), (req, res) => {
   const schema = z.object({ mediaType: z.enum(["video", "image"]), purpose: z.enum(["post", "story", "avatar"]) }).strict();
   const parsed = schema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Choose a valid media type and upload purpose" });
@@ -650,7 +672,9 @@ function configureEnv(env) {
     CLOUDINARY_CLOUD_NAME: env.CLOUDINARY_CLOUD_NAME || "",
     CLOUDINARY_API_KEY: env.CLOUDINARY_API_KEY || "",
     CLOUDINARY_API_SECRET: env.CLOUDINARY_API_SECRET || "",
-    CORS_ORIGIN: env.CORS_ORIGIN || "*"
+    CORS_ORIGIN: env.CORS_ORIGIN || "*",
+    AUTH_LIMITER: env.AUTH_LIMITER,
+    UPLOAD_LIMITER: env.UPLOAD_LIMITER
   };
   return runtimeEnv;
 }
