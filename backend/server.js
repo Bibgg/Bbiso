@@ -103,6 +103,67 @@ const storySchema = new mongoose.Schema({
   expiresAt: { type: Date, required: true, index: true }
 });
 const Story = mongoose.model("Story", storySchema);
+const followSchema = new mongoose.Schema({
+  followerId: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
+  followingId: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
+  createdAt: { type: Date, default: Date.now }
+});
+followSchema.index({ followerId: 1, followingId: 1 }, { unique: true });
+const Follow = mongoose.model("Follow", followSchema);
+
+const interactionSchema = new mongoose.Schema({
+  userId: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
+  postId: { type: mongoose.Schema.Types.ObjectId, ref: "Post", required: true },
+  createdAt: { type: Date, default: Date.now }
+});
+interactionSchema.index({ userId: 1, postId: 1 }, { unique: true });
+const Like = mongoose.model("Like", interactionSchema);
+const Bookmark = mongoose.model("Bookmark", interactionSchema);
+
+const commentSchema = new mongoose.Schema({
+  postId: { type: mongoose.Schema.Types.ObjectId, ref: "Post", required: true, index: true },
+  authorId: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
+  authorUid: { type: String, required: true },
+  authorName: { type: String, required: true },
+  authorHandle: { type: String, required: true },
+  authorAvatarUrl: { type: String, default: "" },
+  parentId: { type: mongoose.Schema.Types.ObjectId, default: null },
+  body: { type: String, required: true, maxlength: 3000 },
+  createdAt: { type: Date, default: Date.now, index: true }
+});
+const Comment = mongoose.model("Comment", commentSchema);
+
+const storyViewSchema = new mongoose.Schema({
+  storyId: { type: mongoose.Schema.Types.ObjectId, ref: "Story", required: true },
+  userId: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
+  createdAt: { type: Date, default: Date.now }
+});
+storyViewSchema.index({ storyId: 1, userId: 1 }, { unique: true });
+const StoryView = mongoose.model("StoryView", storyViewSchema);
+
+const chatSchema = new mongoose.Schema({
+  participants: [{ type: mongoose.Schema.Types.ObjectId, ref: "User", required: true }],
+  participantUids: [{ type: String, required: true }],
+  lastMessage: { type: String, default: "" },
+  updatedAt: { type: Date, default: Date.now, index: true }
+});
+const Chat = mongoose.model("Chat", chatSchema);
+
+const messageSchema = new mongoose.Schema({
+  chatId: { type: mongoose.Schema.Types.ObjectId, ref: "Chat", required: true, index: true },
+  senderId: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
+  senderUid: { type: String, required: true },
+  text: { type: String, default: "", maxlength: 5000 },
+  mediaUrl: { type: String, default: "", maxlength: 2048 },
+  createdAt: { type: Date, default: Date.now, index: true }
+});
+const Message = mongoose.model("Message", messageSchema);
+
+async function findUserByUid(uid) {
+  if (!uid) return null;
+  return User.findOne({ $or: [{ firebaseUid: uid }, ...(mongoose.isValidObjectId(uid) ? [{ _id: uid }] : [])] });
+}
+
 
 
 function signToken(user) {
@@ -243,6 +304,76 @@ app.patch("/api/users/me", requireAuth, async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
+
+async function publicProfile(user) {
+  if (!user) return null;
+  return { id: user._id.toString(), uid: user.firebaseUid || user._id.toString(), name: user.name, email: user.email, username: user.handle, handle: user.handle, avatarUrl: user.avatarUrl, bio: user.bio, dob: user.dob, phoneNumber: user.phoneNumber, privateAccount: user.privateAccount };
+}
+app.get("/api/users/:uid", requireAuth, async (req, res, next) => {
+  try {
+    const user = await findUserByUid(req.params.uid);
+    if (!user) return res.status(404).json({ error: "User not found" });
+    return res.json({ user: await publicProfile(user) });
+  } catch (e) { next(e); }
+});
+app.patch("/api/users/me/handle", requireAuth, async (req, res, next) => {
+  try {
+    const handle = String(req.body.handle || "").trim().toLowerCase().replace(/^@/, "");
+    if (!/^[a-z0-9_]{3,24}$/.test(handle)) return res.status(400).json({ error: "Username must be 3-24 letters, numbers or underscores" });
+    const exists = await User.findOne({ handle, _id: { $ne: req.user._id } }).select("_id");
+    if (exists) return res.status(409).json({ error: "Username is already taken" });
+    req.user.handle = handle;
+    req.user.updatedAt = new Date();
+    await req.user.save();
+    return res.json({ handle });
+  } catch (e) { next(e); }
+});
+app.get("/api/users/:uid/follow-counts", requireAuth, async (req, res, next) => {
+  try {
+    const target = await findUserByUid(req.params.uid);
+    if (!target) return res.status(404).json({ error: "User not found" });
+    const [followers, following] = await Promise.all([
+      Follow.countDocuments({ followingId: target._id }),
+      Follow.countDocuments({ followerId: target._id })
+    ]);
+    return res.json({ followers, following });
+  } catch (e) { next(e); }
+});
+app.get("/api/users/:uid/follow-status", requireAuth, async (req, res, next) => {
+  try {
+    const target = await findUserByUid(req.params.uid);
+    if (!target) return res.status(404).json({ error: "User not found" });
+    const following = target.id !== req.user.id && !!(await Follow.exists({ followerId: req.user._id, followingId: target._id }));
+    return res.json({ following });
+  } catch (e) { next(e); }
+});
+app.post("/api/users/:uid/follow", requireAuth, async (req, res, next) => {
+  try {
+    const target = await findUserByUid(req.params.uid);
+    if (!target) return res.status(404).json({ error: "User not found" });
+    if (target.id === req.user.id) return res.status(400).json({ error: "You cannot follow yourself" });
+    await Follow.updateOne({ followerId: req.user._id, followingId: target._id }, { $setOnInsert: { followerId: req.user._id, followingId: target._id } }, { upsert: true });
+    return res.json({ following: true });
+  } catch (e) { next(e); }
+});
+app.delete("/api/users/:uid/follow", requireAuth, async (req, res, next) => {
+  try {
+    const target = await findUserByUid(req.params.uid);
+    if (!target) return res.status(404).json({ error: "User not found" });
+    await Follow.deleteOne({ followerId: req.user._id, followingId: target._id });
+    return res.json({ following: false });
+  } catch (e) { next(e); }
+});
+app.get("/api/users/me/interactions", requireAuth, async (req, res, next) => {
+  try {
+    const [likes, bookmarks] = await Promise.all([
+      Like.find({ userId: req.user._id }).select("postId").lean(),
+      Bookmark.find({ userId: req.user._id }).select("postId").lean()
+    ]);
+    return res.json({ likedPostIds: likes.map(x => x.postId.toString()), bookmarkedPostIds: bookmarks.map(x => x.postId.toString()) });
+  } catch (e) { next(e); }
+});
+
 app.get("/api/posts", async (req, res, next) => {
   try {
     const filter = {};
@@ -276,6 +407,100 @@ app.post("/api/posts", requireAuth, async (req, res, next) => {
     return res.status(201).json({ item: { ...item.toObject(), id: item.id, postId: item.id, uid: item.authorUid } });
   } catch (e) { next(e); }
 });
+
+app.post("/api/posts/:id/like", requireAuth, async (req, res, next) => {
+  try {
+    const post = await Post.findById(req.params.id);
+    if (!post) return res.status(404).json({ error: "Post not found" });
+    const result = await Like.updateOne({ userId: req.user._id, postId: post._id }, { $setOnInsert: { userId: req.user._id, postId: post._id } }, { upsert: true });
+    if (result.upsertedCount) await Post.updateOne({ _id: post._id }, { $inc: { likesCount: 1 } });
+    return res.json({ liked: true, likesCount: await Like.countDocuments({ postId: post._id }) });
+  } catch (e) { next(e); }
+});
+app.delete("/api/posts/:id/like", requireAuth, async (req, res, next) => {
+  try {
+    const removed = await Like.findOneAndDelete({ userId: req.user._id, postId: req.params.id });
+    if (removed) await Post.updateOne({ _id: req.params.id, likesCount: { $gt: 0 } }, { $inc: { likesCount: -1 } });
+    return res.json({ liked: false });
+  } catch (e) { next(e); }
+});
+app.post("/api/posts/:id/bookmark", requireAuth, async (req, res, next) => {
+  try {
+    if (!(await Post.exists({ _id: req.params.id }))) return res.status(404).json({ error: "Post not found" });
+    await Bookmark.updateOne({ userId: req.user._id, postId: req.params.id }, { $setOnInsert: { userId: req.user._id, postId: req.params.id } }, { upsert: true });
+    return res.json({ bookmarked: true });
+  } catch (e) { next(e); }
+});
+app.delete("/api/posts/:id/bookmark", requireAuth, async (req, res, next) => {
+  try {
+    await Bookmark.deleteOne({ userId: req.user._id, postId: req.params.id });
+    return res.json({ bookmarked: false });
+  } catch (e) { next(e); }
+});
+app.get("/api/posts/:id/comments", async (req, res, next) => {
+  try {
+    const items = await Comment.find({ postId: req.params.id }).sort({ createdAt: 1 }).limit(200).lean();
+    return res.json({ items: items.map(c => ({ ...c, id: c._id.toString() })) });
+  } catch (e) { next(e); }
+});
+app.post("/api/posts/:id/comments", requireAuth, async (req, res, next) => {
+  try {
+    const body = String(req.body.body || "").trim();
+    if (body.length < 1 || body.length > 3000) return res.status(400).json({ error: "Comment must be 1-3000 characters" });
+    const post = await Post.findById(req.params.id);
+    if (!post) return res.status(404).json({ error: "Post not found" });
+    const comment = await Comment.create({ postId: post._id, authorId: req.user._id, authorUid: req.user.firebaseUid || req.user.id, authorName: req.user.name, authorHandle: req.user.handle, authorAvatarUrl: req.user.avatarUrl, parentId: req.body.parentId || null, body });
+    await Post.updateOne({ _id: post._id }, { $inc: { commentsCount: 1 } });
+    return res.status(201).json({ item: { ...comment.toObject(), id: comment.id } });
+  } catch (e) { next(e); }
+});
+app.post("/api/stories/:id/views", requireAuth, async (req, res, next) => {
+  try {
+    const story = await Story.findOne({ _id: req.params.id, expiresAt: { $gt: new Date() } });
+    if (!story) return res.status(404).json({ error: "Story not found or expired" });
+    await StoryView.updateOne({ storyId: story._id, userId: req.user._id }, { $setOnInsert: { storyId: story._id, userId: req.user._id } }, { upsert: true });
+    return res.json({ viewed: true });
+  } catch (e) { next(e); }
+});
+app.get("/api/chats", requireAuth, async (req, res, next) => {
+  try {
+    const items = await Chat.find({ participants: req.user._id }).sort({ updatedAt: -1 }).limit(100).lean();
+    return res.json({ items: items.map(c => ({ ...c, id: c._id.toString(), chatId: c._id.toString() })) });
+  } catch (e) { next(e); }
+});
+app.post("/api/chats", requireAuth, async (req, res, next) => {
+  try {
+    const other = await findUserByUid(String(req.body.userUid || ""));
+    if (!other) return res.status(404).json({ error: "User not found" });
+    if (other.id === req.user.id) return res.status(400).json({ error: "Cannot start a chat with yourself" });
+    let chat = await Chat.findOne({ participants: { $all: [req.user._id, other._id], $size: 2 } });
+    if (!chat) chat = await Chat.create({ participants: [req.user._id, other._id], participantUids: [req.user.firebaseUid || req.user.id, other.firebaseUid || other.id] });
+    return res.json({ item: { id: chat.id, chatId: chat.id, participants: chat.participantUids, lastMessage: chat.lastMessage, updatedAt: chat.updatedAt } });
+  } catch (e) { next(e); }
+});
+app.get("/api/chats/:id/messages", requireAuth, async (req, res, next) => {
+  try {
+    const chat = await Chat.findOne({ _id: req.params.id, participants: req.user._id });
+    if (!chat) return res.status(404).json({ error: "Chat not found" });
+    const items = await Message.find({ chatId: chat._id }).sort({ createdAt: 1 }).limit(500).lean();
+    return res.json({ items: items.map(m => ({ ...m, id: m._id.toString(), messageId: m._id.toString(), chatId: m.chatId.toString() })) });
+  } catch (e) { next(e); }
+});
+app.post("/api/chats/:id/messages", requireAuth, async (req, res, next) => {
+  try {
+    const chat = await Chat.findOne({ _id: req.params.id, participants: req.user._id });
+    if (!chat) return res.status(404).json({ error: "Chat not found" });
+    const body = String(req.body.text || "").trim();
+    const mediaUrl = String(req.body.mediaUrl || "");
+    if ((!body && !mediaUrl) || body.length > 5000 || mediaUrl.length > 2048 || (mediaUrl && !mediaUrl.startsWith("https://"))) return res.status(400).json({ error: "Invalid message" });
+    const message = await Message.create({ chatId: chat._id, senderId: req.user._id, senderUid: req.user.firebaseUid || req.user.id, text: body, mediaUrl });
+    chat.lastMessage = body || "Attachment";
+    chat.updatedAt = new Date();
+    await chat.save();
+    return res.status(201).json({ item: { ...message.toObject(), id: message.id, messageId: message.id, chatId: chat.id } });
+  } catch (e) { next(e); }
+});
+
 app.get("/api/stories", async (_req, res, next) => {
   try {
     const items = await Story.find({ expiresAt: { $gt: new Date() } }).sort({ createdAt: -1 }).limit(100).lean();
