@@ -9,6 +9,30 @@ const { requireFirebaseAuth } = require("./backend-firebase-auth.cjs");
 const { createUploadTicket } = require("./backend-cloudinary-upload.cjs");
 
 let runtimeEnv = { CORS_ORIGIN: "*" };
+let mongoConnectPromise = null;
+mongoose.connection.on("disconnected", () => {
+  mongoConnectPromise = null;
+});
+async function ensureMongoConnection() {
+  if (!runtimeEnv.MONGO_URI) throw new Error("MONGO_URI is not configured");
+  if (mongoose.connection.readyState === 1) return;
+  if (!mongoConnectPromise) {
+    mongoConnectPromise = mongoose.connect(runtimeEnv.MONGO_URI, {
+      serverSelectionTimeoutMS: 8000,
+      maxPoolSize: 5,
+      minPoolSize: 0,
+      maxIdleTimeMS: 60000
+    }).catch((error) => {
+      mongoConnectPromise = null;
+      throw error;
+    });
+  }
+  await mongoConnectPromise;
+  if (mongoose.connection.readyState !== 1) {
+    mongoConnectPromise = null;
+    throw new Error("MongoDB connection did not become ready");
+  }
+}
 const app = express();
 const firebaseAuth = (req, res, next) => requireFirebaseAuth(runtimeEnv.FIREBASE_PROJECT_ID)(req, res, next);
 app.disable("x-powered-by");
@@ -19,10 +43,7 @@ app.use((req, res, next) => cors({ origin: runtimeEnv.CORS_ORIGIN ? runtimeEnv.C
 app.use(express.json({ limit: "1mb" }));
 app.use(async (_req, res, next) => {
   try {
-    if (!runtimeEnv.MONGO_URI) return res.status(503).json({ error: "Database is not configured" });
-    if (mongoose.connection.readyState !== 1) {
-      await mongoose.connect(runtimeEnv.MONGO_URI, { serverSelectionTimeoutMS: 8000, maxPoolSize: 5, minPoolSize: 0, maxIdleTimeMS: 60000 });
-    }
+    await ensureMongoConnection();
     return next();
   } catch (error) {
     console.error("MongoDB unavailable:", error?.message || "connection failed");
