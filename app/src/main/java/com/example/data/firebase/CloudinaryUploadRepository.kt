@@ -178,7 +178,7 @@ class CloudinaryUploadRepository(
                 "Could not prepare secure media upload"
             )
         } catch (error: HttpStatusIOException) {
-            if (error.statusCode !in 500..599) throw error
+            if (error.statusCode !in 500..599 && error.statusCode != 404) throw error
             return executeJsonSuspend(
                 request(apiBaseUrl),
                 "Could not prepare secure media upload"
