@@ -8,6 +8,11 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import android.content.Intent
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+import com.example.data.firebase.OmniBackendRepository
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -88,6 +93,9 @@ fun SnapPostCard(
     onAuthorClick: () -> Unit = {}
 ) {
     var showHeartBurst by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val shareScope = rememberCoroutineScope()
+    val backend = remember(context) { OmniBackendRepository(context) }
     val pagerState = rememberPagerState(pageCount = { post.mediaUrls.size.coerceAtLeast(1) })
 
     LaunchedEffect(showHeartBurst) {
@@ -262,7 +270,12 @@ fun SnapPostCard(
                         modifier = Modifier.size(24.dp)
                     )
                 }
-                IconButton(onClick = {}) {
+                IconButton(onClick = {
+                    val shareText = listOf(post.title, post.body, post.mediaUrls.firstOrNull()).filterNotNull().filter { it.isNotBlank() }.joinToString("\n\n")
+                    val sendIntent = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, shareText)
+                    context.startActivity(Intent.createChooser(sendIntent, "Share post"))
+                    shareScope.launch { backend.recordShare(post.id) }
+                }) {
                     Icon(
                         imageVector = Icons.Default.Send,
                         contentDescription = "Share",
