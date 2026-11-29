@@ -2,6 +2,7 @@ name = "bbiso-api"
 main = "src/cloudflare-entry.js"
 compatibility_date = "2026-08-04"
 compatibility_flags = ["nodejs_compat"]
+workers_dev = true
 
 [[durable_objects.bindings]]
 name = "BBISO_API"
@@ -10,7 +11,6 @@ class_name = "BbisoApi"
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["BbisoApi"]
-workers_dev = true
 
 [vars]
 FIREBASE_PROJECT_ID = "bbiso-99158"
