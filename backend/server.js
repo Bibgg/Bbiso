@@ -208,10 +208,10 @@ app.get("/api/users/handle-availability", requireAuth, async (req, res, next) =>
 });
 app.get("/api/users/search", requireAuth, async (req, res, next) => {
   try {
-    const q = String(req.query.q || "").trim().toLowerCase().replace(/^@/, "").slice(0, 24);
+    const q = String(req.query.q || "").trim().toLowerCase().replace(/^@/, "").replace(/[^a-z0-9_]/g, "").slice(0, 24);
     if (q.length < 1) return res.json({ items: [] });
     const limit = Math.max(1, Math.min(30, Number(req.query.limit) || 20));
-    const users = await User.find({ handle: new RegExp("^" + q.replace(/[^a-z0-9_]/g, "")) })
+    const users = await User.find({ handle: new RegExp("^" + q) })
       .select("name email handle avatarUrl bio privateAccount").limit(limit).lean();
     return res.json({ items: users.map(u => ({ id: u._id.toString(), uid: u.firebaseUid || "", name: u.name, email: u.email, username: u.handle, avatarUrl: u.avatarUrl, bio: u.bio, privateAccount: u.privateAccount })) });
   } catch (e) { next(e); }
