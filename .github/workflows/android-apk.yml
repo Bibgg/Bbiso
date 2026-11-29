@@ -80,8 +80,8 @@ jobs:
           APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
           test -n "$APKSIGNER"
           "$APKSIGNER" verify --print-certs app/build/outputs/apk/debug/app-debug.apk > apk-signature.txt 2>&1
-          ACTUAL_SHA1="$(sed -n 's/.*certificate SHA-1 digest: *//p' apk-signature.txt | head -n 1 | tr -d '[:space:]' | tr '[:lower:]' 'upper')"
-          ACTUAL_SHA256="$(sed -n 's/.*certificate SHA-256 digest: *//p' apk-signature.txt | head -n 1 | tr -d '[:space:]' | tr '[:lower:]' 'upper')"
+          ACTUAL_SHA1="$(sed -n 's/.*certificate SHA-1 digest: *//p' apk-signature.txt | head -n 1 | tr -d '[:space:]' | tr '[:lower:]' '[:upper:]')"
+          ACTUAL_SHA256="$(sed -n 's/.*certificate SHA-256 digest: *//p' apk-signature.txt | head -n 1 | tr -d '[:space:]' | tr '[:lower:]' '[:upper:]')"
           EXPECTED_SHA1="D08801106F46BEDA83636C943BA9515217A8252C"
           EXPECTED_SHA256="465B788EFD443A6577A612B256887ECD6094D310227D5743BADF53875468A7DD"
           echo "APK SHA1: $ACTUAL_SHA1"
