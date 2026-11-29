@@ -14,17 +14,21 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 /**
- * Single authenticated transport for all Bbiso application data.
- * Firebase is used only to prove Google sign-in; all app data requests use
- * the short-lived Bbiso JWT issued by the Render API.
+ * Cloudflare-first transport for all Bbiso application data.
+ * Render is retained as an automatic backup. Both APIs must use the same
+ * MongoDB Atlas database and JWT signing secret for seamless failover.
  */
 class BbisoApiClient(context: Context) {
     private val auth = FirebaseAuth.getInstance()
-    private val baseUrl = com.example.BuildConfig.API_BASE_URL.trimEnd('/')
+    private val baseUrls = listOf(
+        com.example.BuildConfig.API_PRIMARY_BASE_URL,
+        com.example.BuildConfig.API_BACKUP_BASE_URL
+    ).map { it.trimEnd('/') }.distinct()
+
     private val client = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(25, TimeUnit.SECONDS)
-        .callTimeout(30, TimeUnit.SECONDS)
+        .connectTimeout(5, TimeUnit.SECONDS)
+        .readTimeout(12, TimeUnit.SECONDS)
+        .callTimeout(18, TimeUnit.SECONDS)
         .build()
 
     @Volatile private var apiToken: String? = null
@@ -33,12 +37,15 @@ class BbisoApiClient(context: Context) {
         val user = auth.currentUser ?: throw IOException("Please sign in with Google first")
         val firebaseToken = user.getIdToken(forceRefresh).await().token
             ?: throw IOException("Google authentication token is unavailable")
-        val request = Request.Builder()
-            .url("$baseUrl/api/auth/google")
-            .header("Authorization", "Bearer $firebaseToken")
-            .post("{}".toRequestBody("application/json".toMediaType()))
-            .build()
-        val json = execute(request)
+
+        val json = executeWithFailover { baseUrl ->
+            Request.Builder()
+                .url("$baseUrl/api/auth/google")
+                .header("Authorization", "Bearer $firebaseToken")
+                .post("{}".toRequestBody("application/json".toMediaType()))
+                .build()
+        }
+
         return json.optString("token").takeIf { it.isNotBlank() }
             ?.also { apiToken = it }
             ?: throw IOException("Bbiso API did not return a session token")
@@ -51,18 +58,22 @@ class BbisoApiClient(context: Context) {
     ): JSONObject = withContext(Dispatchers.IO) {
         suspend fun send(token: String): JSONObject {
             val body = (payload?.toString() ?: "{}").toRequestBody("application/json".toMediaType())
-            val builder = Request.Builder().url("$baseUrl/${path.trimStart('/')}")
-                .header("Authorization", "Bearer $token")
-            when (method.uppercase()) {
-                "GET" -> builder.get()
-                "POST" -> builder.post(body)
-                "PATCH" -> builder.patch(body)
-                "PUT" -> builder.put(body)
-                "DELETE" -> builder.delete()
-                else -> throw IllegalArgumentException("Unsupported HTTP method: $method")
+            return executeWithFailover { baseUrl ->
+                val builder = Request.Builder()
+                    .url("$baseUrl/${path.trimStart('/')}")
+                    .header("Authorization", "Bearer $token")
+                when (method.uppercase()) {
+                    "GET" -> builder.get()
+                    "POST" -> builder.post(body)
+                    "PATCH" -> builder.patch(body)
+                    "PUT" -> builder.put(body)
+                    "DELETE" -> builder.delete()
+                    else -> throw IllegalArgumentException("Unsupported HTTP method: $method")
+                }
+                builder.build()
             }
-            return execute(builder.build())
         }
+
         var token = apiToken ?: exchangeGoogleIdentity()
         try {
             send(token)
@@ -75,10 +86,33 @@ class BbisoApiClient(context: Context) {
     }
 
     suspend fun publicRequest(path: String): JSONObject = withContext(Dispatchers.IO) {
-        execute(Request.Builder().url("$baseUrl/${path.trimStart('/')}").get().build())
+        executeWithFailover { baseUrl ->
+            Request.Builder().url("$baseUrl/${path.trimStart('/')}").get().build()
+        }
     }
 
     fun clearSession() { apiToken = null }
+
+    /**
+     * Fail over only on transport failures, 5xx, or a missing route (404).
+     * Auth/validation errors (4xx) are returned immediately and never hidden.
+     * Requests are not retried after an HTTP response that may represent a
+     * completed write, except for 404 which means the route is absent.
+     */
+    private fun executeWithFailover(requestFor: (String) -> Request): JSONObject {
+        var lastError: IOException? = null
+        for (baseUrl in baseUrls) {
+            try {
+                return execute(requestFor(baseUrl))
+            } catch (error: HttpFailure) {
+                if (error.status !in 500..599 && error.status != 404) throw error
+                lastError = error
+            } catch (error: IOException) {
+                lastError = error
+            }
+        }
+        throw IOException("Bbiso servers are unavailable. Please try again shortly.", lastError)
+    }
 
     private fun execute(request: Request): JSONObject {
         client.newCall(request).execute().use { response ->
