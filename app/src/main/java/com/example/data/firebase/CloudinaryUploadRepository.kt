@@ -22,7 +22,6 @@ import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.suspendCancellableCoroutine
 import okio.BufferedSink
 import org.json.JSONObject
-import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 data class CloudinaryUploadResult(
@@ -43,7 +42,8 @@ data class CloudinaryUploadResult(
 class CloudinaryUploadRepository(
     private val context: Context,
     private val auth: FirebaseAuth = FirebaseAuth.getInstance(),
-    private val apiBaseUrl: String = "https://bbiso-api.onrender.com"
+    private val apiBaseUrl: String = com.example.BuildConfig.API_BASE_URL,
+    private val workerBaseUrl: String = com.example.BuildConfig.CLOUDFLARE_UPLOAD_WORKER_URL
 ) {
     private val client = OkHttpClient.Builder()
         .connectTimeout(30, TimeUnit.SECONDS)
@@ -66,13 +66,7 @@ class CloudinaryUploadRepository(
         val ticketJson = JSONObject()
             .put("mediaType", mediaType)
             .put("purpose", purpose)
-        val ticketRequest = Request.Builder()
-            .url("$apiBaseUrl/api/media/upload-signature")
-            .header("Authorization", "Bearer $idToken")
-            .post(RequestBody.create("application/json".toMediaTypeOrNull(), ticketJson.toString()))
-            .build()
-
-        val ticket = executeJsonSuspend(ticketRequest, "Could not prepare secure media upload")
+        val ticket = requestUploadTicket(ticketJson, idToken)
         val cloudName = ticket.getString("cloudName")
         val apiKey = ticket.getString("apiKey")
         val timestamp = ticket.getLong("timestamp")
@@ -160,13 +154,45 @@ class CloudinaryUploadRepository(
         )
     }
 
+    /**
+     * Ask Cloudflare first. Only a connection/network failure or HTTP 5xx
+     * falls back to Render; HTTP 4xx is returned directly so auth/validation
+     * errors are not hidden by the backup service.
+     */
+    private suspend fun requestUploadTicket(ticketJson: JSONObject, idToken: String): JSONObject {
+        val body = RequestBody.create("application/json".toMediaTypeOrNull(), ticketJson.toString())
+        fun request(baseUrl: String): Request = Request.Builder()
+            .url("${baseUrl.trimEnd('/')}/api/media/upload-signature")
+            .header("Authorization", "Bearer $idToken")
+            .post(body)
+            .build()
+
+        try {
+            return executeJsonSuspend(
+                request(workerBaseUrl),
+                "Could not prepare secure media upload"
+            )
+        } catch (error: NetworkIOException) {
+            return executeJsonSuspend(
+                request(apiBaseUrl),
+                "Could not prepare secure media upload"
+            )
+        } catch (error: HttpStatusIOException) {
+            if (error.statusCode !in 500..599 && error.statusCode != 404) throw error
+            return executeJsonSuspend(
+                request(apiBaseUrl),
+                "Could not prepare secure media upload"
+            )
+        }
+    }
+
     private suspend fun executeJsonSuspend(request: Request, fallbackMessage: String): JSONObject =
         suspendCancellableCoroutine { continuation ->
             val call: Call = client.newCall(request)
             continuation.invokeOnCancellation { call.cancel() }
             call.enqueue(object : Callback {
                 override fun onFailure(call: Call, error: IOException) {
-                    if (continuation.isActive) continuation.resumeWithException(error)
+                    if (continuation.isActive) continuation.resumeWithException(NetworkIOException(error.message ?: fallbackMessage, error))
                 }
 
                 override fun onResponse(call: Call, response: Response) {
@@ -176,7 +202,7 @@ class CloudinaryUploadRepository(
                             if (!it.isSuccessful) {
                                 val message = try { JSONObject(raw).optString("error").ifBlank { fallbackMessage } }
                                     catch (_: Exception) { fallbackMessage }
-                                throw IOException(message)
+                                throw HttpStatusIOException(it.code, message)
                             }
                             val json = try { JSONObject(raw) } catch (_: Exception) {
                                 throw IOException("The media service returned an invalid response")
@@ -210,3 +236,7 @@ class CloudinaryUploadRepository(
         return uri.lastPathSegment?.substringAfterLast('/')
     }
 }
+
+
+private class NetworkIOException(message: String, cause: Throwable? = null) : IOException(message, cause)
+private class HttpStatusIOException(val statusCode: Int, message: String) : IOException(message)

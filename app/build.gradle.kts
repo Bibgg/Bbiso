@@ -20,6 +20,17 @@ android {
     versionName = "4.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+    // Bbiso API (Cloudflare Worker). Override with -PbbisoApiBaseUrl=... or BBISO_API_BASE_URL.
+    val apiBaseUrl = (project.findProperty("bbisoApiBaseUrl") as String?)
+      ?: System.getenv("BBISO_API_BASE_URL")
+      ?: "https://bbiso-api.onrender.com"
+    buildConfigField("String", "API_BASE_URL", "\"${apiBaseUrl.trimEnd('/')}\"")
+    // Cloudflare upload signer. Override with -PbbisoUploadWorkerUrl=... or BBISO_UPLOAD_WORKER_URL.
+    val uploadWorkerUrl = (project.findProperty("bbisoUploadWorkerUrl") as String?)
+      ?: System.getenv("BBISO_UPLOAD_WORKER_URL")
+      ?: "https://bbiso-api.bibekgc07.workers.dev"
+    buildConfigField("String", "CLOUDFLARE_UPLOAD_WORKER_URL", "\"${uploadWorkerUrl.trimEnd('/')}\"")
   }
 
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,

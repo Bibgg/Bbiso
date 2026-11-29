@@ -1,41 +1,41 @@
 {
   "project_info": {
-    "project_number": "396442467904",
-    "project_id": "gen-lang-client-0434484626",
-    "storage_bucket": "gen-lang-client-0434484626.firebasestorage.app"
+    "project_number": "1044383856750",
+    "project_id": "bbiso-99158",
+    "storage_bucket": "bbiso-99158.firebasestorage.app"
   },
   "client": [
     {
       "client_info": {
-        "mobilesdk_app_id": "1:396442467904:android:a54ed14799ece52ceee9a5",
+        "mobilesdk_app_id": "1:1044383856750:android:5cb9188f4c756c58b54e7f",
         "android_client_info": {
           "package_name": "com.aistudio.omnisocialbox.elmlpx"
         }
       },
       "oauth_client": [
         {
-          "client_id": "396442467904-jh609c9hq2tu8u0v2441tjoo5bpik0rc.apps.googleusercontent.com",
+          "client_id": "1044383856750-05bkn07gjb7pf7kcvncljsa0pfrahf22.apps.googleusercontent.com",
           "client_type": 1,
           "android_info": {
             "package_name": "com.aistudio.omnisocialbox.elmlpx",
-            "certificate_hash": "1740e80eaaaed586f9a7a86ccd1da5c3a5f0bd6d"
+            "certificate_hash": "d08801106f46beda83636c943ba9515217a8252c"
           }
         },
         {
-          "client_id": "396442467904-e8e6f6pqllg6bac54ass5ngipfsm4ta7.apps.googleusercontent.com",
+          "client_id": "1044383856750-r0o83b8dr2liiociue2cmq6vsadsa8en.apps.googleusercontent.com",
           "client_type": 3
         }
       ],
       "api_key": [
         {
-          "current_key": "AIzaSyBoNOUpMECaK4vBTnTUsOrZLiThP_DfRqw"
+          "current_key": "AIzaSyDddIc0IdqSzICCX1E6C3kCGLZjjVUMahw"
         }
       ],
       "services": {
         "appinvite_service": {
           "other_platform_oauth_client": [
             {
-              "client_id": "396442467904-e8e6f6pqllg6bac54ass5ngipfsm4ta7.apps.googleusercontent.com",
+              "client_id": "1044383856750-r0o83b8dr2liiociue2cmq6vsadsa8en.apps.googleusercontent.com",
               "client_type": 3
             }
           ]

@@ -84,7 +84,8 @@ fun SnapPostCard(
     onLikeClick: () -> Unit,
     onCommentClick: () -> Unit,
     onBookmarkClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onAuthorClick: () -> Unit = {}
 ) {
     var showHeartBurst by remember { mutableStateOf(false) }
     val pagerState = rememberPagerState(pageCount = { post.mediaUrls.size.coerceAtLeast(1) })
@@ -131,6 +132,7 @@ fun SnapPostCard(
                         contentDescription = post.author.displayName,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
+                        .clickable(onClick = onAuthorClick)
                             .fillMaxSize()
                             .clip(CircleShape)
                     )

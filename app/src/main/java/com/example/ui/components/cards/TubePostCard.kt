@@ -83,7 +83,8 @@ fun TubePostCard(
     onBookmarkClick: () -> Unit,
     onPlayToggle: () -> Unit,
     onMuteToggle: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onAuthorClick: () -> Unit = {}
 ) {
     var isExpanded by remember { mutableStateOf(false) }
     var isSubscribed by remember { mutableStateOf(false) }
@@ -122,6 +123,7 @@ fun TubePostCard(
                     contentDescription = post.author.displayName,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
+                        .clickable(onClick = onAuthorClick)
                         .size(38.dp)
                         .clip(CircleShape)
                         .border(1.5.dp, NeonPurple, CircleShape)
@@ -131,6 +133,7 @@ fun TubePostCard(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = post.author.displayName,
+                            modifier = Modifier.clickable(onClick = onAuthorClick),
                             color = TextPrimary,
                             fontWeight = FontWeight.Bold,
                             fontSize = 14.sp,

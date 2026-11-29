@@ -1,5 +1,12 @@
 package com.example
 
+import com.example.ui.viewmodel.ProfileViewModel
+import com.example.ui.screens.EditProfileScreen
+import com.example.ui.screens.UserProfileScreen
+import com.example.ui.components.PeopleSearchSheet
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.collectAsState
 import android.os.Bundle
 import android.net.Uri
 import androidx.activity.ComponentActivity
@@ -90,6 +97,12 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+                val profileViewModel: ProfileViewModel = viewModel()
+                val profileUiState by profileViewModel.uiState.collectAsState()
+                var viewingUid by rememberSaveable { mutableStateOf<String?>(null) }
+                var showPeopleSearch by rememberSaveable { mutableStateOf(false) }
+                val openUser: (String) -> Unit = { uid -> if (uid.isNotBlank()) viewingUid = uid }
+
                 // Hardware back handler for auth screen
                 BackHandler(enabled = uiState.showAuthScreen) {
                     viewModel.closeAuthScreen()
@@ -159,6 +172,7 @@ class MainActivity : ComponentActivity() {
                         ) { targetTab ->
                             when (targetTab) {
                                 OmniTab.HOME -> HomeScreen(
+                                    onAuthorClick = openUser,
                                     posts = uiState.posts,
                                     stories = uiState.stories,
                                     currentUser = uiState.currentUser,
@@ -183,6 +197,7 @@ class MainActivity : ComponentActivity() {
                                 )
 
                                 OmniTab.SNAP -> SnapScreen(
+                                    onAuthorClick = openUser,
                                     posts = uiState.posts,
                                     stories = uiState.stories,
                                     currentUser = uiState.currentUser,
@@ -194,6 +209,7 @@ class MainActivity : ComponentActivity() {
                                 )
 
                                 OmniTab.CHATTER -> ChatterScreen(
+                                    onAuthorClick = openUser,
                                     posts = uiState.posts,
                                     onLikeClick = { id -> viewModel.onToggleLike(id) },
                                     onCommentClick = { id -> viewModel.openComments(id) },
@@ -202,6 +218,7 @@ class MainActivity : ComponentActivity() {
                                 )
 
                                 OmniTab.FORUM -> ForumScreen(
+                                    onAuthorClick = openUser,
                                     posts = uiState.posts,
                                     communities = uiState.communities,
                                     currentSort = uiState.forumSort,
@@ -212,7 +229,10 @@ class MainActivity : ComponentActivity() {
                                 )
 
                                 OmniTab.PROFILE -> ProfileScreen(
-                                    onOpenSettings = { viewModel.openSettingsScreen() }
+                                    onOpenSettings = { viewModel.openSettingsScreen() },
+                                    viewModel = profileViewModel,
+                                    onOpenAuth = { viewModel.openAuthScreen() },
+                                    onFindPeople = { showPeopleSearch = true }
                                 )
                             }
                         }
@@ -278,6 +298,38 @@ class MainActivity : ComponentActivity() {
                 if (uiState.showSoundLab) {
                     OmniSoundLabSheet(
                         onDismiss = { viewModel.closeSoundLab() }
+                    )
+                }
+
+                if (showPeopleSearch) {
+                    PeopleSearchSheet(
+                        onDismiss = { showPeopleSearch = false },
+                        onOpenUser = { uid ->
+                            showPeopleSearch = false
+                            openUser(uid)
+                        }
+                    )
+                }
+
+                // Visiting another user's profile
+                viewingUid?.let { uid ->
+                    UserProfileScreen(
+                        uid = uid,
+                        onBack = { viewingUid = null },
+                        onEditOwnProfile = {
+                            viewingUid = null
+                            viewModel.onTabSelected(OmniTab.PROFILE)
+                            profileViewModel.toggleEditProfile(true)
+                        },
+                        onOpenAuth = { viewModel.openAuthScreen() }
+                    )
+                }
+
+                // Full-screen profile editor
+                if (profileUiState.isEditingProfile) {
+                    EditProfileScreen(
+                        viewModel = profileViewModel,
+                        onClose = { profileViewModel.toggleEditProfile(false) }
                     )
                 }
 

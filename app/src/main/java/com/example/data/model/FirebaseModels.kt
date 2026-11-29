@@ -56,7 +56,7 @@ data class UserBookmarkDocument(
 
 @IgnoreExtraProperties
 data class OmniPostDocument(
-    @DocumentId val postId: String = "",
+    val postId: String = "",
     val uid: String = "",
     val authorName: String = "",
     val authorAvatarUrl: String = "",
@@ -110,7 +110,7 @@ data class OmniPostDocument(
 
 @IgnoreExtraProperties
 data class OmniStoryDocument(
-    @DocumentId val storyId: String = "",
+    val storyId: String = "",
     val uid: String = "",
     val authorName: String = "",
     val authorAvatarUrl: String = "",

@@ -56,7 +56,8 @@ fun ForumScreen(
     onVote: (String, Int) -> Unit,
     onCommentClick: (String) -> Unit,
     onBookmarkClick: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onAuthorClick: (String) -> Unit = {}
 ) {
     val forumPosts = posts.filter { it.format == PostFormat.FORUM }
     var selectedCommunitySlug by remember { mutableStateOf<String?>(null) } // null means "c/all"
@@ -194,7 +195,7 @@ fun ForumScreen(
                     post = post,
                     onVote = { dir -> onVote(post.id, dir) },
                     onCommentClick = { onCommentClick(post.id) },
-                    onBookmarkClick = { onBookmarkClick(post.id) }
+                    onBookmarkClick = { onBookmarkClick(post.id) },                    onAuthorClick = { onAuthorClick(post.author.id) }
                 )
             }
         }
