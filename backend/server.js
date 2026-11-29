@@ -290,10 +290,15 @@ app.patch("/api/users/me", requireAuth, async (req, res, next) => {
       avatarUrl: z.string().url().max(2048).refine(v => v.startsWith("https://")).or(z.literal("")).optional(),
       dob: z.string().max(32).optional(),
       phoneNumber: z.string().max(32).optional(),
-      privateAccount: z.boolean().optional()
+      privateAccount: z.boolean().optional(),
+      handle: z.string().trim().regex(/^[a-z0-9_]{3,24}$/).optional()
     }).strict();
     const parsed = schema.safeParse(req.body || {});
     if (!parsed.success) return res.status(400).json({ error: "Invalid profile update" });
+    if (parsed.data.handle) {
+      const taken = await User.findOne({ handle: parsed.data.handle, _id: { $ne: req.user._id } }).select("_id");
+      if (taken) return res.status(409).json({ error: "Username is already taken" });
+    }
     Object.assign(req.user, parsed.data, { updatedAt: new Date() });
     await req.user.save();
     return res.json({ user: {
@@ -374,6 +379,25 @@ app.get("/api/users/me/interactions", requireAuth, async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
+
+app.delete("/api/users/me", requireAuth, async (req, res, next) => {
+  try {
+    const uid = req.user.firebaseUid || req.user.id;
+    await Promise.all([
+      Post.deleteMany({ authorId: req.user._id }),
+      Story.deleteMany({ authorId: req.user._id }),
+      MediaPost.deleteMany({ authorId: req.user._id }),
+      ForumPost.deleteMany({ authorId: req.user._id }),
+      Follow.deleteMany({ $or: [{ followerId: req.user._id }, { followingId: req.user._id }] }),
+      Like.deleteMany({ userId: req.user._id }),
+      Bookmark.deleteMany({ userId: req.user._id }),
+      Comment.deleteMany({ authorId: req.user._id }),
+      StoryView.deleteMany({ userId: req.user._id })
+    ]);
+    await User.deleteOne({ _id: req.user._id });
+    return res.json({ deleted: true, uid });
+  } catch (e) { next(e); }
+});
 app.get("/api/posts", async (req, res, next) => {
   try {
     const filter = {};
