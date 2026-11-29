@@ -8,7 +8,6 @@ import com.example.data.model.OmniStoryDocument
 import com.example.data.model.UserProfile
 import com.example.data.model.Comment
 import com.example.data.model.User
-import java.util.Date
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -33,7 +32,7 @@ data class UserRestoreData(
 class OmniBackendRepository(private val context: Context) {
     private val api = BbisoApiClient(context)
 
-    private fun date(value: JSONObject, key: String): Timestamp? {
+    private fun date(value: JSONObject, key: String): Date? {
         val raw = value.optString(key)
         if (raw.isBlank() || raw == "null") return null
         val parsed = try {
@@ -138,7 +137,7 @@ class OmniBackendRepository(private val context: Context) {
 
     fun observeStories(): Flow<List<OmniStoryDocument>> = flow {
         while (true) {
-            try { emit(list("/api/stories").map(::story).filter { (it.expiresAt?.toDate()?.time ?: 0L) > System.currentTimeMillis() }) }
+            try { emit(list("/api/stories").map(::story).filter { (it.expiresAt?.time ?: 0L) > System.currentTimeMillis() }) }
             catch (e: CancellationException) { throw e } catch (_: Exception) { emit(emptyList()) }
             delay(20_000)
         }
@@ -152,7 +151,7 @@ class OmniBackendRepository(private val context: Context) {
             .put("cloudinaryPublicId", story.cloudinaryPublicId)
             .put("caption", story.caption)
             .put("durationSeconds", story.durationSeconds ?: JSONObject.NULL)
-            .put("expiresAt", (story.expiresAt?.toDate()?.time ?: (System.currentTimeMillis() + 86_400_000L)) / 1000L)
+            .put("expiresAt", (story.expiresAt?.time ?: (System.currentTimeMillis() + 86_400_000L)) / 1000L)
         val item = api.request("/api/stories", "POST", body).optJSONObject("item")
         Result.success(item?.optString("id").orEmpty().ifBlank { item?.optString("storyId").orEmpty() })
     } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
