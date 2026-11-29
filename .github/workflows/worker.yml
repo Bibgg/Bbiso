@@ -26,6 +26,8 @@ jobs:
         with:
           node-version: '22'
       - run: npm install --ignore-scripts
+      - name: Patch iconv-lite for Workers runtime
+        run: node scripts/patch-iconv-lite.cjs
       - run: npm test
       - name: Validate Worker bundle
         run: npx -y wrangler@4 deploy --dry-run --outdir dist
@@ -56,6 +58,9 @@ jobs:
       - name: Install Worker dependencies
         if: steps.check.outputs.skip != 'true'
         run: npm install --ignore-scripts
+      - name: Patch iconv-lite for Workers runtime
+        if: steps.check.outputs.skip != 'true'
+        run: node scripts/patch-iconv-lite.cjs
       - name: Verify required Worker secrets exist (names only)
         if: steps.check.outputs.skip != 'true'
         run: |
