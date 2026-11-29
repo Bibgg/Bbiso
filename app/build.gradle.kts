@@ -21,11 +21,15 @@ android {
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
-    // Bbiso API (Cloudflare Worker). Override with -PbbisoApiBaseUrl=... or BBISO_API_BASE_URL.
-    val apiBaseUrl = (project.findProperty("bbisoApiBaseUrl") as String?)
-      ?: System.getenv("BBISO_API_BASE_URL")
-      ?: "https://bbiso-api.onrender.com"
-    buildConfigField("String", "API_BASE_URL", "\"${apiBaseUrl.trimEnd('/')}\"")
+    // Cloudflare Workers is the sole API origin for all Bbiso app requests.
+    val apiPrimaryBaseUrl = (project.findProperty("bbisoPrimaryApiBaseUrl") as String?)
+      ?: System.getenv("BBISO_PRIMARY_API_BASE_URL")
+      ?: "https://bbiso-api.bibekgc07.workers.dev"
+    val apiBackupBaseUrl = apiPrimaryBaseUrl
+    buildConfigField("String", "API_PRIMARY_BASE_URL", "\"${apiPrimaryBaseUrl.trimEnd('/')}\"")
+    buildConfigField("String", "API_BACKUP_BASE_URL", "\"${apiBackupBaseUrl.trimEnd('/')}\"")
+    // Compatibility alias: older media-upload code also points to Cloudflare.
+    buildConfigField("String", "API_BASE_URL", "\"${apiBackupBaseUrl.trimEnd('/')}\"")
     // Cloudflare upload signer. Override with -PbbisoUploadWorkerUrl=... or BBISO_UPLOAD_WORKER_URL.
     val uploadWorkerUrl = (project.findProperty("bbisoUploadWorkerUrl") as String?)
       ?: System.getenv("BBISO_UPLOAD_WORKER_URL")

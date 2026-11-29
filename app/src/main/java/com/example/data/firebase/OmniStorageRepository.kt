@@ -22,13 +22,13 @@ sealed interface UploadProgressState {
 sealed interface MediaPipelineResult {
     object Idle : MediaPipelineResult
     data class Uploading(val progressPercent: Int) : MediaPipelineResult
-    /** Kept for UI compatibility; metadata is now saved to Render/MongoDB. */
+    /** Kept for UI compatibility; metadata is now saved to Cloudflare/MongoDB. */
     object SavingToBackend : MediaPipelineResult
     data class Success(val postId: String, val permanentMediaUrl: String) : MediaPipelineResult
     data class Failed(val error: String) : MediaPipelineResult
 }
 
-/** All media bytes go to Cloudinary; all media metadata goes to Render + MongoDB. */
+/** All media bytes go directly to Cloudinary; all media metadata goes through Cloudflare to MongoDB. */
 class OmniStorageRepository(
     private val context: Context,
     private val backendRepository: OmniBackendRepository = OmniBackendRepository(context),

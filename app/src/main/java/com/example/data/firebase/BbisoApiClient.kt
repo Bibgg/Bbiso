@@ -7,24 +7,41 @@ import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.Call
+import okhttp3.EventListener
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.io.IOException
+import java.net.ConnectException
+import java.net.NoRouteToHostException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
+import javax.net.ssl.SSLHandshakeException
 import java.util.concurrent.TimeUnit
 
 /**
- * Single authenticated transport for all Bbiso application data.
- * Firebase is used only to prove Google sign-in; all app data requests use
- * the short-lived Bbiso JWT issued by the Render API.
+ * Cloudflare-only transport for all Bbiso application data.
+ * Every authenticated and public API request goes directly to the Cloudflare Worker.
  */
 class BbisoApiClient(context: Context) {
     private val auth = FirebaseAuth.getInstance()
-    private val baseUrl = com.example.BuildConfig.API_BASE_URL.trimEnd('/')
+    private val baseUrls = listOf(
+        com.example.BuildConfig.API_PRIMARY_BASE_URL
+    ).map { it.trimEnd('/') }.distinct()
+
     private val client = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(25, TimeUnit.SECONDS)
-        .callTimeout(30, TimeUnit.SECONDS)
+        .connectTimeout(5, TimeUnit.SECONDS)
+        .readTimeout(12, TimeUnit.SECONDS)
+        .callTimeout(18, TimeUnit.SECONDS)
+        .eventListenerFactory { call ->
+            val state = call.request().tag(AttemptState::class.java)
+            object : EventListener() {
+                override fun requestHeadersStart(call: Call) {
+                    state?.requestStarted = true
+                }
+            }
+        }
         .build()
 
     @Volatile private var apiToken: String? = null
@@ -33,12 +50,15 @@ class BbisoApiClient(context: Context) {
         val user = auth.currentUser ?: throw IOException("Please sign in with Google first")
         val firebaseToken = user.getIdToken(forceRefresh).await().token
             ?: throw IOException("Google authentication token is unavailable")
-        val request = Request.Builder()
-            .url("$baseUrl/api/auth/google")
-            .header("Authorization", "Bearer $firebaseToken")
-            .post("{}".toRequestBody("application/json".toMediaType()))
-            .build()
-        val json = execute(request)
+
+        val json = executeWithFailover { baseUrl ->
+            Request.Builder()
+                .url("$baseUrl/api/auth/google")
+                .header("Authorization", "Bearer $firebaseToken")
+                .post("{}".toRequestBody("application/json".toMediaType()))
+                .build()
+        }
+
         return json.optString("token").takeIf { it.isNotBlank() }
             ?.also { apiToken = it }
             ?: throw IOException("Bbiso API did not return a session token")
@@ -51,18 +71,22 @@ class BbisoApiClient(context: Context) {
     ): JSONObject = withContext(Dispatchers.IO) {
         suspend fun send(token: String): JSONObject {
             val body = (payload?.toString() ?: "{}").toRequestBody("application/json".toMediaType())
-            val builder = Request.Builder().url("$baseUrl/${path.trimStart('/')}")
-                .header("Authorization", "Bearer $token")
-            when (method.uppercase()) {
-                "GET" -> builder.get()
-                "POST" -> builder.post(body)
-                "PATCH" -> builder.patch(body)
-                "PUT" -> builder.put(body)
-                "DELETE" -> builder.delete()
-                else -> throw IllegalArgumentException("Unsupported HTTP method: $method")
+            return executeWithFailover { baseUrl ->
+                val builder = Request.Builder()
+                    .url("$baseUrl/${path.trimStart('/')}")
+                    .header("Authorization", "Bearer $token")
+                when (method.uppercase()) {
+                    "GET" -> builder.get()
+                    "POST" -> builder.post(body)
+                    "PATCH" -> builder.patch(body)
+                    "PUT" -> builder.put(body)
+                    "DELETE" -> builder.delete()
+                    else -> throw IllegalArgumentException("Unsupported HTTP method: $method")
+                }
+                builder.build()
             }
-            return execute(builder.build())
         }
+
         var token = apiToken ?: exchangeGoogleIdentity()
         try {
             send(token)
@@ -75,10 +99,45 @@ class BbisoApiClient(context: Context) {
     }
 
     suspend fun publicRequest(path: String): JSONObject = withContext(Dispatchers.IO) {
-        execute(Request.Builder().url("$baseUrl/${path.trimStart('/')}").get().build())
+        executeWithFailover { baseUrl ->
+            Request.Builder().url("$baseUrl/${path.trimStart('/')}").get().build()
+        }
     }
 
     fun clearSession() { apiToken = null }
+
+    /**
+     * Cloudflare-only request transport. All requests use the configured Cloudflare Worker origin.
+     * Network and server errors are returned clearly to the caller.
+     */
+    private fun executeWithFailover(requestFor: (String) -> Request): JSONObject {
+        var lastError: IOException? = null
+        for (baseUrl in baseUrls) {
+            val state = AttemptState()
+            val request = requestFor(baseUrl).newBuilder()
+                .tag(AttemptState::class.java, state)
+                .build()
+            try {
+                return execute(request)
+            } catch (error: HttpFailure) {
+                val safeReadFailure = request.method == "GET" && error.status in 500..599
+                if (error.status != 503 && error.status != 404 && !safeReadFailure) throw error
+                lastError = error
+            } catch (error: ConnectException) {
+                lastError = error
+            } catch (error: UnknownHostException) {
+                lastError = error
+            } catch (error: NoRouteToHostException) {
+                lastError = error
+            } catch (error: SSLHandshakeException) {
+                lastError = error
+            } catch (error: SocketTimeoutException) {
+                if (state.requestStarted) throw error
+                lastError = error
+            }
+        }
+        throw IOException("Bbiso Cloudflare API is unavailable. Please try again shortly.", lastError)
+    }
 
     private fun execute(request: Request): JSONObject {
         client.newCall(request).execute().use { response ->
@@ -90,6 +149,10 @@ class BbisoApiClient(context: Context) {
             }
             return json
         }
+    }
+
+    private class AttemptState {
+        @Volatile var requestStarted: Boolean = false
     }
 
     private class HttpFailure(val status: Int, message: String) : IOException(message)

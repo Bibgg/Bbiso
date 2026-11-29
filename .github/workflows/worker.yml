@@ -2,10 +2,10 @@ name: Cloudflare Worker
 
 on:
   push:
-    branches: [main]
+    branches: [main, feature/google-auth-only-mongodb-migration]
     paths: ["worker/**", ".github/workflows/worker.yml"]
   pull_request:
-    branches: [main]
+    branches: [main, feature/google-auth-only-mongodb-migration]
     paths: ["worker/**", ".github/workflows/worker.yml"]
   workflow_dispatch:
 
@@ -24,6 +24,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - run: npm install --ignore-scripts
       - run: npm test
       - name: Validate Worker bundle
         run: npx -y wrangler@4 deploy --dry-run --outdir dist
@@ -44,13 +45,29 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Skip when Cloudflare secrets are missing
+      - name: Skip when Cloudflare deployment credentials are missing
         id: check
         run: |
-          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
-            echo "::warning::CLOUDFLARE_API_TOKEN secret not set; skipping deploy."
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::warning::Cloudflare deployment credentials are missing; skipping deploy."
             echo "skip=true" >> "$GITHUB_OUTPUT"
           fi
+      - name: Install Worker dependencies
+        if: steps.check.outputs.skip != 'true'
+        run: npm install --ignore-scripts
+      - name: Verify required Worker secrets exist (names only)
+        if: steps.check.outputs.skip != 'true'
+        run: |
+          response="$(curl --retry 2 --retry-delay 2 -fsS \
+            -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/bbiso-api/secrets")"
+          for secret in MONGODB_URI JWT_SECRET CLOUDINARY_API_KEY CLOUDINARY_API_SECRET; do
+            if ! echo "$response" | jq -e --arg name "$secret" '.result[]? | select(.name == $name)' >/dev/null; then
+              echo "::error::Required Cloudflare Worker secret is missing: $secret"
+              exit 1
+            fi
+          done
+          echo "All required secret names are present; values were not read."
       - name: Deploy
         if: steps.check.outputs.skip != 'true'
         run: npx -y wrangler@4 deploy
