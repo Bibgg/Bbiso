@@ -153,7 +153,7 @@ class CloudinaryUploadRepository(
         )
     }
 
-    /** Cloudflare is the only signature service; there is no Render fallback. */
+    /** Cloudflare is the sole signature service for media uploads. */
     private suspend fun requestUploadTicket(ticketJson: JSONObject, idToken: String): JSONObject {
         val body = RequestBody.create("application/json".toMediaTypeOrNull(), ticketJson.toString())
         val request = Request.Builder()
