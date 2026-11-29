@@ -1,6 +1,14 @@
 name = "bbiso-api"
 main = "src/index.js"
-compatibility_date = "2026-05-01"
+compatibility_date = "2026-08-04"
+
+[[durable_objects.bindings]]
+name = "MONGODB_CONNECTION"
+class_name = "MongoDBConnection"
+
+[[migrations]]
+tag = "v1"
+new_classes = ["MongoDBConnection"]
 workers_dev = true
 
 [vars]
