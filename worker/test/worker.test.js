@@ -47,6 +47,46 @@ test("health check reports Cloudinary configuration", async () => {
   const body = await res.json();
   assert.equal(body.ok, true);
   assert.equal(body.cloudinary, true);
+  assert.equal(body.database, "not_configured");
+});
+
+test("health check pings the shared MongoDB connection through its Durable Object", async () => {
+  const binding = {
+    idFromName: (name) => name,
+    get: (id) => ({
+      fetch: async (url, init) => {
+        assert.equal(id, "bbiso-primary");
+        assert.equal(new URL(url).pathname, "/ping");
+        assert.equal(init.method, "POST");
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+    })
+  };
+  const res = await handleRequest(new Request("https://api.test/health"), {
+    ...env,
+    MONGODB_URI: "mongodb://test.invalid/bbiso",
+    MONGODB_CONNECTION: binding
+  });
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.database, "connected");
+  assert.equal(body.role, "primary");
+});
+
+test("health check reports MongoDB unavailable instead of claiming healthy", async () => {
+  const binding = {
+    idFromName: () => "bbiso-primary",
+    get: () => ({ fetch: async () => new Response("unavailable", { status: 503 }) })
+  };
+  const res = await handleRequest(new Request("https://api.test/health"), {
+    ...env,
+    MONGODB_URI: "mongodb://test.invalid/bbiso",
+    MONGODB_CONNECTION: binding
+  });
+  assert.equal(res.status, 503);
+  const body = await res.json();
+  assert.equal(body.ok, false);
+  assert.equal(body.database, "disconnected");
 });
 
 test("valid Firebase token gets a UID-scoped upload ticket", async () => {
