@@ -283,7 +283,7 @@ fun SnapPostCard(
                         modifier = Modifier.size(22.dp)
                     )
                 }
-                Text(text = post.shareCount.toString(), color = TextMuted, fontSize = 11.sp)
+                Text(text = "${post.viewCount} views · ${post.shareCount} shares", color = TextMuted, fontSize = 10.sp)
 
                 Spacer(modifier = Modifier.weight(1f))
 
@@ -359,7 +359,7 @@ fun SnapPostCard(
                 }
 
                 // View comments link
-                if (post.commentCount > 0) {
+                if (post.commentCount >= 0) {
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
                         text = "View all ${post.commentCount} comments",
