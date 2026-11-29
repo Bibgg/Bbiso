@@ -1,10 +1,10 @@
 # Bbiso Backend
 
-The Render-hosted Express API is the application's only data backend. MongoDB Atlas stores profiles, posts, stories, likes, bookmarks, comments, follows, chats, messages and forum records. Firebase is used only for Google Authentication identity verification.
+The same Express API is hosted in two places: Cloudflare Workers is the primary runtime and Render is retained as the backup runtime. Both must connect to the same MongoDB Atlas `bbiso` database and use the same JWT secret. MongoDB Atlas is the single source of truth for profiles, posts, stories, likes, bookmarks, comments, follows, chats, messages and forum records. Firebase is used only for Google Authentication identity verification.
 
 ## Environment
-- `MONGO_URI`: MongoDB Atlas connection string for database `bbiso`.
-- `JWT_SECRET`: random secret of at least 32 characters for Bbiso API sessions.
+- `MONGO_URI` on Render / `MONGODB_URI` on Cloudflare: the same MongoDB Atlas connection string for database `bbiso`.
+- `JWT_SECRET`: the same strong secret (at least 32 characters) on both Render and Cloudflare, so JWT sessions can fail over between services.
 - `FIREBASE_PROJECT_ID`: Firebase project ID used only to verify Google/Firebase ID tokens.
 - `CORS_ORIGIN`: optional comma-separated allowed origins.
 - `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`: Cloudinary credentials. The API secret must remain in Render/Cloudflare secrets and never ship in the Android APK.
@@ -34,4 +34,4 @@ Health check: `GET /health`.
 ## Media pipeline
 `POST /api/media/upload-signature` verifies the Firebase ID token (Google Auth identity only) and returns a UID-scoped Cloudinary upload ticket. Android uploads the media bytes directly to Cloudinary. The app then saves the media URL and metadata to MongoDB through Render. Cloudflare Worker provides the primary upload-signature endpoint; Render is the fallback. Supported purposes are `post`, `story`, and `avatar`.
 
-The Cloudinary API secret must never be present in Android source, APK, or Git.
+The Cloudinary API secret must never be present in Android source, APK, or Git. Android uses Cloudflare as the primary data API and falls back to Render only for server-unavailable conditions; both servers must keep the same database and JWT secret. Do not delete or independently reset Render's environment or database.
