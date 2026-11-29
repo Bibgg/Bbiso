@@ -45,7 +45,13 @@ function requireFirebaseAuth(projectId) {
       const token = header.startsWith("Bearer ") ? header.slice(7) : "";
       if (!token) return res.status(401).json({ error: "Firebase authentication required" });
       const payload = await verifyFirebaseIdToken(token, projectId);
-      req.firebaseUser = { uid: payload.sub, email: payload.email || "" };
+      req.firebaseUser = {
+        uid: payload.sub,
+        email: payload.email || "",
+        emailVerified: payload.email_verified === true,
+        name: typeof payload.name === "string" ? payload.name : "",
+        picture: typeof payload.picture === "string" ? payload.picture : ""
+      };
       return next();
     } catch (_error) {
       return res.status(401).json({ error: "Invalid or expired Firebase ID token" });
