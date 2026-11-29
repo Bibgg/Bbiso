@@ -425,6 +425,12 @@ class OmniViewModel @JvmOverloads constructor(
     fun submitComment(postId: String, parentId: String?, text: String) {
         if (text.isBlank()) return
         repository.addComment(postId, parentId, text.trim())
+        viewModelScope.launch {
+            val saved = firestoreRepository.createComment(postId, parentId, text.trim())
+            if (saved.isFailure) {
+                _effects.emit(OmniEffect.ShowToast("Comment could not be synced: ${saved.exceptionOrNull()?.localizedMessage ?: "try again"}"))
+            }
+        }
     }
 
     fun createNewPost(
