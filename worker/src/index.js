@@ -62,7 +62,7 @@ async function handleUploadSignature(request, env, deps) {
   const body = parsed.body;
   const keys = body && typeof body === "object" ? Object.keys(body) : [];
   const validShape = keys.length === 2 && keys.includes("mediaType") && keys.includes("purpose");
-  if (!validShape || !["video", "image"].includes(body.mediaType) || !["post", "story"].includes(body.purpose)) {
+  if (!validShape || !["video", "image"].includes(body.mediaType) || !["post", "story", "avatar"].includes(body.purpose)) {
     return json(request, env, 400, { error: "Choose a valid media type and upload purpose" });
   }
 
