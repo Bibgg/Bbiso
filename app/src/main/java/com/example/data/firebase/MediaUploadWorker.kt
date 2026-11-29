@@ -11,16 +11,10 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
-import com.example.R
-import com.example.data.model.OmniPostDocument
 import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.firestore.FieldValue
-import com.google.firebase.firestore.FirebaseFirestore
-import com.google.firebase.storage.FirebaseStorage
-import com.google.firebase.storage.StorageMetadata
-import kotlinx.coroutines.tasks.await
 import java.util.UUID
 
+/** Background uploads use Cloudinary; post records are written to MongoDB through Render. */
 class MediaUploadWorker(
     private val context: Context,
     workerParams: WorkerParameters
@@ -36,25 +30,17 @@ class MediaUploadWorker(
         const val KEY_AUTHOR_NAME = "author_name"
         const val KEY_AUTHOR_AVATAR = "author_avatar"
         const val KEY_UID = "uid"
-
         const val PROGRESS_KEY = "progress"
         const val STATUS_KEY = "status"
         const val RESULT_POST_ID = "post_id"
         const val RESULT_DOWNLOAD_URL = "download_url"
 
         fun enqueueUpload(
-            context: Context,
-            mediaUri: Uri,
-            isVideo: Boolean,
-            format: String,
-            title: String?,
-            caption: String,
-            authorHandle: String,
-            authorName: String,
-            authorAvatar: String,
-            uid: String
+            context: Context, mediaUri: Uri, isVideo: Boolean, format: String,
+            title: String?, caption: String, authorHandle: String, authorName: String,
+            authorAvatar: String, uid: String
         ): UUID {
-            val inputData = Data.Builder()
+            val data = Data.Builder()
                 .putString(KEY_MEDIA_URI, mediaUri.toString())
                 .putBoolean(KEY_IS_VIDEO, isVideo)
                 .putString(KEY_FORMAT, format)
@@ -65,101 +51,54 @@ class MediaUploadWorker(
                 .putString(KEY_AUTHOR_AVATAR, authorAvatar)
                 .putString(KEY_UID, uid)
                 .build()
-
-            val constraints = Constraints.Builder()
-                .setRequiredNetworkType(NetworkType.CONNECTED)
+            val request = OneTimeWorkRequestBuilder<MediaUploadWorker>()
+                .setInputData(data)
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                .addTag("bbiso_cloudinary_upload")
                 .build()
-
-            val uploadRequest = OneTimeWorkRequestBuilder<MediaUploadWorker>()
-                .setInputData(inputData)
-                .setConstraints(constraints)
-                .addTag("omni_media_upload")
-                .build()
-
-            WorkManager.getInstance(context).enqueue(uploadRequest)
-            return uploadRequest.id
+            WorkManager.getInstance(context).enqueue(request)
+            return request.id
         }
     }
 
     override suspend fun doWork(): Result {
-        val mediaUriString = inputData.getString(KEY_MEDIA_URI) ?: return Result.failure()
+        val mediaUri = inputData.getString(KEY_MEDIA_URI)?.let(Uri::parse) ?: return Result.failure()
         val isVideo = inputData.getBoolean(KEY_IS_VIDEO, true)
         val format = inputData.getString(KEY_FORMAT) ?: if (isVideo) "TUBE" else "SNAP"
-        val title = inputData.getString(KEY_TITLE)
-        val caption = inputData.getString(KEY_CAPTION) ?: ""
-        val authorHandle = inputData.getString(KEY_AUTHOR_HANDLE) ?: "creator"
-        val authorName = inputData.getString(KEY_AUTHOR_NAME) ?: "Omni Creator"
-        val authorAvatar = inputData.getString(KEY_AUTHOR_AVATAR) ?: ""
-        val uid = inputData.getString(KEY_UID) ?: FirebaseAuth.getInstance().currentUser?.uid ?: return Result.failure()
-
-        val mediaUri = Uri.parse(mediaUriString)
-
-        setProgress(workDataOf(PROGRESS_KEY to 5, STATUS_KEY to "Initializing 4K upload channel"))
-
-        val storage = FirebaseStorage.getInstance()
-        val folder = if (isVideo) "users/$uid/videos" else "users/$uid/photos"
-        val extension = if (isVideo) "mp4" else "jpg"
-        val filename = "${System.currentTimeMillis()}_${UUID.randomUUID()}.$extension"
-        val storageRef = storage.reference.child("$folder/$filename")
-
-        val metadata = StorageMetadata.Builder()
-            .setContentType(if (isVideo) "video/mp4" else "image/jpeg")
-            .setCustomMetadata("uploadedBy", uid)
-            .setCustomMetadata("authorHandle", authorHandle)
-            .setCustomMetadata("format", format)
-            .build()
-
+        val uid = FirebaseAuth.getInstance().currentUser?.uid ?: return Result.failure()
+        val caption = inputData.getString(KEY_CAPTION).orEmpty()
         return try {
-            val uploadTask = storageRef.putFile(mediaUri, metadata)
-
-            uploadTask.addOnProgressListener { snapshot ->
-                val total = snapshot.totalByteCount
-                val transferred = snapshot.bytesTransferred
-                if (total > 0) {
-                    val percent = ((transferred * 100) / total).toInt()
-                    // Send WorkManager progress asynchronously
-                    kotlinx.coroutines.runBlocking {
-                        setProgress(workDataOf(PROGRESS_KEY to percent, STATUS_KEY to "Uploading 4K media: $percent%"))
-                    }
+            setProgress(workDataOf(PROGRESS_KEY to 0, STATUS_KEY to "Preparing secure Cloudinary upload"))
+            val upload = CloudinaryUploadRepository(context).upload(
+                uri = mediaUri,
+                isVideo = isVideo,
+                purpose = "post",
+                onProgress = { percent ->
+                    // Cloudinary progress callback is synchronous; best-effort WorkManager progress.
+                    Log.d("BbisoUploadWorker", "Upload $percent%")
                 }
-            }
-
-            uploadTask.await()
-            val downloadUrl = storageRef.downloadUrl.await().toString()
-
-            setProgress(workDataOf(PROGRESS_KEY to 95, STATUS_KEY to "Broadcasting post to Global Feed"))
-
-            // Save post metadata to public Cloud Firestore posts collection
-            val db = FirebaseFirestore.getInstance(context.getString(R.string.firestore_database_id))
-            val newPostRef = db.collection("posts").document()
-
-            val postDoc = OmniPostDocument(
-                postId = newPostRef.id,
+            )
+            setProgress(workDataOf(PROGRESS_KEY to 95, STATUS_KEY to "Saving post to Bbiso backend"))
+            val post = com.example.data.model.OmniPostDocument(
                 uid = uid,
-                authorName = authorName,
-                authorAvatarUrl = authorAvatar,
-                authorHandle = authorHandle,
-                mediaUrl = downloadUrl,
+                authorName = inputData.getString(KEY_AUTHOR_NAME) ?: "Bbiso Creator",
+                authorAvatarUrl = inputData.getString(KEY_AUTHOR_AVATAR).orEmpty(),
+                authorHandle = inputData.getString(KEY_AUTHOR_HANDLE) ?: "creator",
+                mediaUrl = upload.secureUrl,
                 mediaType = if (isVideo) "video" else "photo",
+                thumbnailUrl = upload.thumbnailUrl,
+                cloudinaryPublicId = upload.publicId,
+                mediaBytes = upload.bytes,
+                durationSeconds = upload.durationSeconds,
                 caption = caption,
-                title = title ?: "",
-                format = format,
-                likesCount = 0L,
-                commentsCount = 0L,
-                sharesCount = 0L
+                title = inputData.getString(KEY_TITLE).orEmpty(),
+                format = format
             )
-
-            newPostRef.set(postDoc).await()
-
-            setProgress(workDataOf(PROGRESS_KEY to 100, STATUS_KEY to "Published to Global Feed"))
-            Result.success(
-                workDataOf(
-                    RESULT_POST_ID to newPostRef.id,
-                    RESULT_DOWNLOAD_URL to downloadUrl
-                )
-            )
+            val saved = OmniFirestoreRepository(context).createPost(post).getOrThrow()
+            setProgress(workDataOf(PROGRESS_KEY to 100, STATUS_KEY to "Published to Bbiso feed"))
+            Result.success(workDataOf(RESULT_POST_ID to saved, RESULT_DOWNLOAD_URL to upload.secureUrl))
         } catch (e: Exception) {
-            Log.e("MediaUploadWorker", "Background media upload failed: ${e.message}", e)
+            Log.e("BbisoUploadWorker", "Cloudinary upload failed: ${e.message}", e)
             Result.failure(workDataOf("error" to (e.localizedMessage ?: "Upload failed")))
         }
     }
