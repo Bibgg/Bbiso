@@ -151,7 +151,7 @@ class OmniBackendRepository(private val context: Context) {
         }
     }
 
-    fun observeUserPosts(userId: String, isForeground: () -> Boolean = { true }): Flow<List<OmniPostDocument>> = flow {
+    fun observeUserPosts(userId: String, isForeground: () -> Boolean = { processForeground }): Flow<List<OmniPostDocument>> = flow {
         while (true) {
             if (isForeground()) try { emit(list("/api/posts?uid=$userId").map(::post)) }
             catch (e: CancellationException) { throw e } catch (_: Exception) { /* keep last posts */ }
@@ -159,7 +159,7 @@ class OmniBackendRepository(private val context: Context) {
         }
     }
 
-    fun observeStories(isForeground: () -> Boolean = { true }): Flow<List<OmniStoryDocument>> = flow {
+    fun observeStories(isForeground: () -> Boolean = { processForeground }): Flow<List<OmniStoryDocument>> = flow {
         while (true) {
             if (isForeground()) try { emit(list("/api/stories").map(::story).filter { (it.expiresAt?.time ?: 0L) > System.currentTimeMillis() }) }
             catch (e: CancellationException) { throw e } catch (_: Exception) { /* keep last stories */ }
@@ -241,7 +241,7 @@ class OmniBackendRepository(private val context: Context) {
         Result.success(Unit)
     } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
 
-    fun observeUserInteractions(isForeground: () -> Boolean = { true }): Flow<UserInteractionSets> = flow {
+    fun observeUserInteractions(isForeground: () -> Boolean = { processForeground }): Flow<UserInteractionSets> = flow {
         while (true) {
             if (isForeground()) try {
                 val data = api.request("/api/users/me/interactions")
