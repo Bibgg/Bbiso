@@ -25,9 +25,7 @@ android {
     val apiPrimaryBaseUrl = (project.findProperty("bbisoPrimaryApiBaseUrl") as String?)
       ?: System.getenv("BBISO_PRIMARY_API_BASE_URL")
       ?: "https://bbiso-api.bibekgc07.workers.dev"
-    val apiBackupBaseUrl = (project.findProperty("bbisoBackupApiBaseUrl") as String?)
-      ?: System.getenv("BBISO_BACKUP_API_BASE_URL")
-      ?: "https://bbiso-api.bibekgc07.workers.dev"
+    val apiBackupBaseUrl = apiPrimaryBaseUrl
     buildConfigField("String", "API_PRIMARY_BASE_URL", "\"${apiPrimaryBaseUrl.trimEnd('/')}\"")
     buildConfigField("String", "API_BACKUP_BASE_URL", "\"${apiBackupBaseUrl.trimEnd('/')}\"")
     // Compatibility alias: older media-upload code also points to Cloudflare.
