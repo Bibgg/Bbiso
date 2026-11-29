@@ -154,7 +154,7 @@ class MainActivity : ComponentActivity() {
                             OmniBottomBar(
                                 currentTab = uiState.activeTab,
                                 onTabSelected = { tab -> viewModel.onTabSelected(tab) },
-                                onCreateClick = { viewModel.openCreateModal() }
+                                onCreateClick = { viewModel.openMediaUploadScreen() }
                             )
                         }
                     },
