@@ -498,15 +498,17 @@ app.post("/api/posts/:id/like", requireAuth, async (req, res, next) => {
     const post = await Post.findById(req.params.id);
     if (!post) return res.status(404).json({ error: "Post not found" });
     const result = await Like.updateOne({ userId: req.user._id, postId: post._id }, { $setOnInsert: { userId: req.user._id, postId: post._id } }, { upsert: true });
-    if (result.upsertedCount) await Post.updateOne({ _id: post._id }, { $inc: { likesCount: 1 } });
-    return res.json({ liked: true, likesCount: await Like.countDocuments({ postId: post._id }) });
+    const likesCount = await Like.countDocuments({ postId: post._id });
+    await Post.updateOne({ _id: post._id }, { $set: { likesCount } });
+    return res.json({ liked: true, likesCount });
   } catch (e) { next(e); }
 });
 app.delete("/api/posts/:id/like", requireAuth, async (req, res, next) => {
   try {
     const removed = await Like.findOneAndDelete({ userId: req.user._id, postId: req.params.id });
-    if (removed) await Post.updateOne({ _id: req.params.id, likesCount: { $gt: 0 } }, { $inc: { likesCount: -1 } });
-    return res.json({ liked: false, likesCount: await Like.countDocuments({ postId: req.params.id }) });
+    const likesCount = await Like.countDocuments({ postId: req.params.id });
+    await Post.updateOne({ _id: req.params.id }, { $set: { likesCount } });
+    return res.json({ liked: false, likesCount });
   } catch (e) { next(e); }
 });
 app.post("/api/posts/:id/bookmark", requireAuth, async (req, res, next) => {
@@ -535,9 +537,9 @@ app.post("/api/posts/:id/comments", requireAuth, async (req, res, next) => {
     const post = await Post.findById(req.params.id);
     if (!post) return res.status(404).json({ error: "Post not found" });
     const comment = await Comment.create({ postId: post._id, authorId: req.user._id, authorUid: req.user.firebaseUid || req.user.id, authorName: req.user.name, authorHandle: req.user.handle, authorAvatarUrl: req.user.avatarUrl, parentId: req.body.parentId || null, body });
-    await Post.updateOne({ _id: post._id }, { $inc: { commentsCount: 1 } });
-    const updatedPost = await Post.findById(post._id).select("commentsCount").lean();
-    return res.status(201).json({ item: { ...comment.toObject(), id: comment.id }, commentsCount: updatedPost?.commentsCount ?? post.commentsCount + 1 });
+    const commentsCount = await Comment.countDocuments({ postId: post._id });
+    await Post.updateOne({ _id: post._id }, { $set: { commentsCount } });
+    return res.status(201).json({ item: { ...comment.toObject(), id: comment.id }, commentsCount });
   } catch (e) { next(e); }
 });
 app.post("/api/posts/:id/share", requireAuth, async (req, res, next) => {
@@ -562,9 +564,9 @@ app.post("/api/posts/:id/views", requireAuth, async (req, res, next) => {
     } catch (error) {
       if (error?.code !== 11000) throw error; // concurrent duplicate: already counted
     }
-    if (inserted) await Post.updateOne({ _id: post._id }, { $inc: { viewsCount: 1 } });
-    const updated = await Post.findById(post._id).select("viewsCount").lean();
-    return res.json({ viewed: true, viewsCount: updated?.viewsCount ?? 0 });
+    const viewsCount = await PostView.countDocuments({ postId: post._id });
+    await Post.updateOne({ _id: post._id }, { $set: { viewsCount } });
+    return res.json({ viewed: true, viewsCount });
   } catch (e) { next(e); }
 });
 app.post("/api/stories/:id/views", requireAuth, async (req, res, next) => {
