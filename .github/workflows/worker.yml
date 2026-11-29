@@ -1,4 +1,5 @@
 name: Cloudflare Worker
+# Deployment is triggered on updates to this workflow or worker source.
 
 on:
   push:
