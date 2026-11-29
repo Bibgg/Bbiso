@@ -8,22 +8,21 @@ import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.suspendCancellableCoroutine
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody
 import okhttp3.Response
-import okhttp3.Call
-import okhttp3.Callback
-import java.io.IOException
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
-import kotlinx.coroutines.suspendCancellableCoroutine
 import okio.BufferedSink
 import org.json.JSONObject
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 data class CloudinaryUploadResult(
     val secureUrl: String,
@@ -36,17 +35,24 @@ data class CloudinaryUploadResult(
 )
 
 /**
- * Requests a UID-scoped upload signature from Bbiso API, then sends the media
- * bytes directly from the Android device to Cloudinary. The API secret is
- * never present in this class or in the APK.
+ * Requests a UID-scoped upload signature from Bbiso API, then streams media
+ * directly from the device to Cloudinary. The Cloudinary API secret is never
+ * included in the APK.
+ *
+ * API failover: Render is attempted first; Cloudflare Worker is used when
+ * Render is unavailable or returns a retryable server/rate-limit response.
+ * Firebase authentication is required for either endpoint.
  */
 class CloudinaryUploadRepository(
     private val context: Context,
     private val auth: FirebaseAuth = FirebaseAuth.getInstance(),
-    private val apiBaseUrl: String = "https://bbiso-api.onrender.com"
+    private val apiBaseUrls: List<String> = listOf(
+        "https://bbiso-api.onrender.com",
+        "https://bbiso-api.bibekgc07.workers.dev"
+    )
 ) {
     private val client = OkHttpClient.Builder()
-        .connectTimeout(30, TimeUnit.SECONDS)
+        .connectTimeout(20, TimeUnit.SECONDS)
         .writeTimeout(10, TimeUnit.MINUTES)
         .readTimeout(2, TimeUnit.MINUTES)
         .callTimeout(12, TimeUnit.MINUTES)
@@ -66,13 +72,8 @@ class CloudinaryUploadRepository(
         val ticketJson = JSONObject()
             .put("mediaType", mediaType)
             .put("purpose", purpose)
-        val ticketRequest = Request.Builder()
-            .url("$apiBaseUrl/api/media/upload-signature")
-            .header("Authorization", "Bearer $idToken")
-            .post(RequestBody.create("application/json".toMediaTypeOrNull(), ticketJson.toString()))
-            .build()
+        val ticket = requestUploadTicket(idToken, ticketJson)
 
-        val ticket = executeJsonSuspend(ticketRequest, "Could not prepare secure media upload")
         val cloudName = ticket.getString("cloudName")
         val apiKey = ticket.getString("apiKey")
         val timestamp = ticket.getLong("timestamp")
@@ -88,8 +89,7 @@ class CloudinaryUploadRepository(
         val fileSize = getFileSize(uri)
         if (fileSize <= 0L) throw IOException("Could not read the selected file size")
         if (fileSize > maxBytes) {
-            val maxMb = maxBytes / (1024 * 1024)
-            throw IOException("This file is too large. Maximum allowed size is $maxMb MB.")
+            throw IOException("This file is too large. Maximum allowed size is ${maxBytes / (1024 * 1024)} MB.")
         }
 
         val mime = context.contentResolver.getType(uri)
@@ -160,6 +160,28 @@ class CloudinaryUploadRepository(
         )
     }
 
+    private suspend fun requestUploadTicket(idToken: String, body: JSONObject): JSONObject {
+        var lastError: Exception? = null
+        for (baseUrl in apiBaseUrls) {
+            val request = Request.Builder()
+                .url("${baseUrl.trimEnd('/')}/api/media/upload-signature")
+                .header("Authorization", "Bearer $idToken")
+                .post(RequestBody.create("application/json".toMediaTypeOrNull(), body.toString()))
+                .build()
+            try {
+                return executeJsonSuspend(request, "Could not prepare secure media upload")
+            } catch (error: ApiHttpException) {
+                if (error.statusCode !in listOf(408, 429) && error.statusCode !in 500..599) throw error
+                lastError = error
+            } catch (error: IOException) {
+                lastError = error
+            }
+        }
+        throw IOException("Both Bbiso upload servers are currently unavailable. Please retry in a moment.", lastError)
+    }
+
+    private class ApiHttpException(val statusCode: Int, message: String) : IOException(message)
+
     private suspend fun executeJsonSuspend(request: Request, fallbackMessage: String): JSONObject =
         suspendCancellableCoroutine { continuation ->
             val call: Call = client.newCall(request)
@@ -174,11 +196,16 @@ class CloudinaryUploadRepository(
                         try {
                             val raw = it.body?.string().orEmpty()
                             if (!it.isSuccessful) {
-                                val message = try { JSONObject(raw).optString("error").ifBlank { fallbackMessage } }
-                                    catch (_: Exception) { fallbackMessage }
-                                throw IOException(message)
+                                val message = try {
+                                    JSONObject(raw).optString("error").ifBlank { fallbackMessage }
+                                } catch (_: Exception) {
+                                    fallbackMessage
+                                }
+                                throw ApiHttpException(it.code, message)
                             }
-                            val json = try { JSONObject(raw) } catch (_: Exception) {
+                            val json = try {
+                                JSONObject(raw)
+                            } catch (_: Exception) {
                                 throw IOException("The media service returned an invalid response")
                             }
                             if (continuation.isActive) continuation.resume(json)
