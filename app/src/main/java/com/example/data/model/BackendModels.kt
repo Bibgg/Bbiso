@@ -14,8 +14,8 @@ data class UserProfile(
     val phone_number: String = "",
     val phone_or_email: String = "",
     val private_account: Boolean = false,
-    val created_at: Timestamp? = null,
-    val updated_at: Timestamp? = null
+    val created_at: Date? = null,
+    val updated_at: Date? = null
 ) {
     fun getEffectiveDisplayName(): String = display_name.ifBlank { full_name.ifBlank { username.ifBlank { "Omni Creator" } } }
     fun getEffectivePhoneOrEmail(): String = phone_or_email.ifBlank { phone_number.ifBlank { email } }
@@ -25,7 +25,7 @@ data class UserProfile(
             id = uid,
             username = if (username.startsWith("@")) username else "@$username",
             displayName = getEffectiveDisplayName(),
-            avatarUrl = avatar_url.ifBlank { "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=400&q=80" },
+            avatarUrl = avatar_url,
             isVerified = true
         )
     }
@@ -34,17 +34,17 @@ data class UserProfile(
 data class UsernameReservation(
     val uid: String = "",
     val username: String = "",
-    val created_at: Timestamp? = null
+    val created_at: Date? = null
 )
 
 data class UserLikeDocument(
     val postId: String = "",
-    val likedAt: Timestamp? = null
+    val likedAt: Date? = null
 )
 
 data class UserBookmarkDocument(
     val postId: String = "",
-    val bookmarkedAt: Timestamp? = null
+    val bookmarkedAt: Date? = null
 )
 
 data class OmniPostDocument(
@@ -66,8 +66,8 @@ data class OmniPostDocument(
     val likesCount: Long = 0L,
     val commentsCount: Long = 0L,
     val sharesCount: Long = 0L,
-    val createdAt: Timestamp? = null,
-    val updatedAt: Timestamp? = null
+    val createdAt: Date? = null,
+    val updatedAt: Date? = null
 ) {
     fun toFeedPost(currentUserId: String? = null, likedPostIds: Set<String> = emptySet()): FeedPost {
         val parsedFormat = when (format.uppercase()) {
@@ -83,7 +83,7 @@ data class OmniPostDocument(
                 id = uid,
                 username = if (authorHandle.startsWith("@")) authorHandle else "@$authorHandle",
                 displayName = authorName.ifBlank { authorHandle.ifBlank { "Omni User" } },
-                avatarUrl = authorAvatarUrl.ifBlank { "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=400&q=80" },
+                avatarUrl = authorAvatarUrl,
                 isVerified = true
             ),
             format = parsedFormat,
@@ -112,11 +112,11 @@ data class OmniStoryDocument(
     val cloudinaryPublicId: String = "",
     val caption: String = "",
     val durationSeconds: Double? = null,
-    val createdAt: Timestamp? = null,
-    val expiresAt: Timestamp? = null
+    val createdAt: Date? = null,
+    val expiresAt: Date? = null
 ) {
     fun toStoryItem(): StoryItem {
-        val created = createdAt?.toDate()?.time
+        val created = createdAt?.time
         val timestampLabel = if (created == null) "Just now" else {
             val minutes = ((System.currentTimeMillis() - created).coerceAtLeast(0L) / 60_000L).toInt()
             if (minutes < 1) "Just now" else if (minutes < 60) "${minutes}m ago" else "${minutes / 60}h ago"
@@ -135,7 +135,7 @@ data class OmniStoryDocument(
             mediaUrl = mediaUrl,
             isVideo = mediaType == "video",
             durationSeconds = durationSeconds,
-            expiresAt = expiresAt?.toDate()?.time
+            expiresAt = expiresAt?.time
         )
     }
 }
@@ -144,7 +144,7 @@ data class OmniChatDocument(
     val chatId: String = "",
     val participants: List<String> = emptyList(),
     val lastMessage: String = "",
-    val updatedAt: Timestamp? = null
+    val updatedAt: Date? = null
 )
 
 data class OmniChatMessageDocument(
@@ -153,5 +153,5 @@ data class OmniChatMessageDocument(
     val senderUid: String = "",
     val text: String = "",
     val mediaUrl: String = "",
-    val createdAt: Timestamp? = null
+    val createdAt: Date? = null
 )
