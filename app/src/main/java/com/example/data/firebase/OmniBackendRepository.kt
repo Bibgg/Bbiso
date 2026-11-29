@@ -26,7 +26,7 @@ data class UserRestoreData(
 )
 
 /**
- * Compatibility facade for the UI while all persistence is moved to Render + MongoDB.
+ * Compatibility facade for the UI while all persistence is handled by Cloudflare + MongoDB.
  * There are no Firestore SDK calls in this repository.
  */
 class OmniBackendRepository(private val context: Context) {
