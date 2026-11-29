@@ -147,7 +147,7 @@ class OmniStorageRepository(
                 cloudinaryPublicId = uploaded.publicId,
                 caption = caption,
                 durationSeconds = uploaded.durationSeconds,
-                expiresAt = com.google.firebase.Timestamp(java.util.Date(expiry * 1000L))
+                expiresAt = java.util.Date(expiry * 1000L)
             )
             val saved = backendRepository.createStory(story)
             if (saved.isSuccess) emit(MediaPipelineResult.Success(saved.getOrThrow(), uploaded.secureUrl))
