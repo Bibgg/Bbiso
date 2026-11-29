@@ -21,7 +21,7 @@ android {
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
-    // Cloudflare is the only active Bbiso API; Render is not used.
+    // Cloudflare Workers is the sole API origin for all Bbiso app requests.
     val apiPrimaryBaseUrl = (project.findProperty("bbisoPrimaryApiBaseUrl") as String?)
       ?: System.getenv("BBISO_PRIMARY_API_BASE_URL")
       ?: "https://bbiso-api.bibekgc07.workers.dev"
