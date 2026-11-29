@@ -339,6 +339,14 @@ class OmniViewModel @JvmOverloads constructor(
 
     fun openComments(postId: String) {
         _activeCommentPostId.value = postId
+        viewModelScope.launch { refreshPostComments(postId) }
+    }
+
+    private suspend fun refreshPostComments(postId: String) {
+        val comments = backendRepository.getComments(postId)
+        _cloudPosts.value = _cloudPosts.value.map { post ->
+            if (post.id == postId) post.copy(comments = comments, commentCount = comments.size) else post
+        }
     }
 
     fun closeComments() {
@@ -429,6 +437,8 @@ class OmniViewModel @JvmOverloads constructor(
             val saved = backendRepository.createComment(postId, parentId, text.trim())
             if (saved.isFailure) {
                 _effects.emit(OmniEffect.ShowToast("Comment could not be synced: ${saved.exceptionOrNull()?.localizedMessage ?: "try again"}"))
+            } else {
+                refreshPostComments(postId)
             }
         }
     }
