@@ -200,7 +200,7 @@ class MainActivity : ComponentActivity() {
                                     onRepostClick = { id -> viewModel.onRepost(id) },
                                     onPlayToggle = { id -> viewModel.onToggleVideoPlay(id) },
                                     onMuteToggle = { id -> viewModel.onToggleVideoMute(id) },
-                                    onPostViewed = { id -> viewModel.onPostViewed(id) }
+                                    onPostViewed = { id -> if (uiState.isLoggedIn) viewModel.onPostViewed(id) }
                                 )
 
                                 OmniTab.TUBE -> TubeScreen(

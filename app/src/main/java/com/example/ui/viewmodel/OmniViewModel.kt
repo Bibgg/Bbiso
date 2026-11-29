@@ -123,6 +123,7 @@ class OmniViewModel @JvmOverloads constructor(
                     _userProfile.value = null
                     _userLikedPostIds.value = emptySet()
                     _userBookmarkedPostIds.value = emptySet()
+                    viewedPostIds.clear()
                     sessionManager.updateCachedProfile(null)
                 }
             }
