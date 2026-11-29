@@ -10,3 +10,8 @@
 local.properties
 *-debug.log
 /tmp/firebase-emulators.log
+
+# Signing keys (kept in GitHub secrets, never committed)
+debug.keystore
+*.jks
+*.keystore
