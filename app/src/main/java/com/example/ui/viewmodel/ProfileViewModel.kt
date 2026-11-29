@@ -8,7 +8,7 @@ import com.example.data.auth.AuthErrorMapper
 import com.example.data.auth.AuthValidation
 import com.example.data.firebase.FollowCounts
 import com.example.data.firebase.OmniAuthRepository
-import com.example.data.firebase.OmniFirestoreRepository
+import com.example.data.firebase.OmniBackendRepository
 import com.example.data.firebase.OmniSocialRepository
 import com.example.data.firebase.OmniStorageRepository
 import com.example.data.model.FeedPost
@@ -67,7 +67,7 @@ private data class TransientState(
 @OptIn(ExperimentalCoroutinesApi::class)
 class ProfileViewModel(application: Application) : AndroidViewModel(application) {
     private val auth: FirebaseAuth = FirebaseAuth.getInstance()
-    private val firestoreRepo = OmniFirestoreRepository(application)
+    private val backendRepo = OmniBackendRepository(application)
     private val storageRepo = OmniStorageRepository(application)
     private val authRepo = OmniAuthRepository(application)
     private val socialRepo = OmniSocialRepository(application)
@@ -87,7 +87,7 @@ class ProfileViewModel(application: Application) : AndroidViewModel(application)
     }
 
     private val postsFlow = uidFlow.flatMapLatest { uid ->
-        if (uid.isBlank()) flowOf(emptyList()) else firestoreRepo.observeUserPosts(uid)
+        if (uid.isBlank()) flowOf(emptyList()) else backendRepo.observeUserPosts(uid)
     }
 
     val uiState: StateFlow<ProfileUiState> = combine(
