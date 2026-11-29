@@ -145,6 +145,11 @@ class ProfileViewModel(application: Application) : AndroidViewModel(application)
 
     fun openVideoPlayer(post: FeedPost) {
         transient.value = transient.value.copy(activePlayingVideo = post)
+        viewModelScope.launch {
+            backendRepo.markPostViewed(post.id).onSuccess { count ->
+                transient.value = transient.value.copy(activePlayingVideo = post.copy(viewCount = count))
+            }
+        }
     }
 
     fun closeVideoPlayer() {

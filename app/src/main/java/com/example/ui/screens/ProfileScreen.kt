@@ -607,7 +607,7 @@ private fun ProfileMediaGridItem(
             )
             Spacer(modifier = Modifier.width(3.dp))
             Text(
-                text = post.viewCount,
+                text = post.viewCount.toString(),
                 color = Color.White,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold

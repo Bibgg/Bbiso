@@ -283,6 +283,7 @@ fun SnapPostCard(
                         modifier = Modifier.size(22.dp)
                     )
                 }
+                Text(text = post.shareCount.toString(), color = TextMuted, fontSize = 11.sp)
 
                 Spacer(modifier = Modifier.weight(1f))
 

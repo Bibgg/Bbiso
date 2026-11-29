@@ -16,6 +16,11 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
+import android.content.Intent
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.rememberCoroutineScope
+import com.example.data.firebase.OmniBackendRepository
+import kotlinx.coroutines.launch
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -197,6 +202,9 @@ private fun TubeReelItem(
     var isMuted by remember { mutableStateOf(false) }
     var isSubscribed by remember { mutableStateOf(false) }
     var heartTrigger by remember { androidx.compose.runtime.mutableLongStateOf(0L) }
+    val context = LocalContext.current
+    val shareScope = rememberCoroutineScope()
+    val backend = remember(context) { OmniBackendRepository(context) }
 
     // Sync playback state when user scrolls to/from this page in the vertical pager
     LaunchedEffect(isPageActive) {
@@ -476,16 +484,24 @@ private fun TubeReelItem(
                         .size(46.dp)
                         .clip(CircleShape)
                         .background(Color(0x44000000))
-                        .clickable {}
+                        .clickable {
+                            val shareText = listOf(post.title, post.body, post.mediaUrls.firstOrNull()).filterNotNull().filter { it.isNotBlank() }.joinToString("\n\n")
+                            val sendIntent = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, shareText)
+                            context.startActivity(Intent.createChooser(sendIntent, "Share post"))
+                            shareScope.launch { backend.recordShare(post.id) }
+                        }
                         .testTag("tube_share_btn"),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Share,
-                        contentDescription = "Share",
-                        tint = Color.White,
-                        modifier = Modifier.size(22.dp)
-                    )
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(
+                            imageVector = Icons.Default.Share,
+                            contentDescription = "Share",
+                            tint = Color.White,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Text(text = post.shareCount.toString(), color = Color.White, fontSize = 11.sp)
+                    }
                 }
 
                 // Spinning Audio Disc
