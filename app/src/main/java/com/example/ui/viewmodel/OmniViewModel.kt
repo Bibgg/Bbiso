@@ -396,7 +396,7 @@ class OmniViewModel @JvmOverloads constructor(
         _userProfile.value = profile
         sessionManager.updateCachedProfile(profile)
         viewModelScope.launch {
-            _effects.emit(OmniEffect.ShowToast("Profile updated and synced to Cloud Firestore!"))
+            _effects.emit(OmniEffect.ShowToast("Profile updated and synced to Bbiso MongoDB!"))
         }
     }
 
@@ -439,7 +439,7 @@ class OmniViewModel @JvmOverloads constructor(
         repository.createPost(format, title, body, mediaUrls, community, tags)
         _showCreateModal.value = false
 
-        // Persist to Cloud Firestore if user is authenticated
+        // Persist to Render API / MongoDB if user is authenticated
         val currentUser = authRepository.getCurrentUser()
         if (currentUser != null) {
             viewModelScope.launch {
@@ -457,7 +457,7 @@ class OmniViewModel @JvmOverloads constructor(
                     tags = tags
                 )
                 firestoreRepository.createPost(postDoc)
-                _effects.emit(OmniEffect.ShowToast("Published & synced permanently to Cloud Firestore!"))
+                _effects.emit(OmniEffect.ShowToast("Published & saved permanently to Bbiso backend!"))
             }
         } else {
             viewModelScope.launch {
@@ -525,7 +525,7 @@ class OmniViewModel @JvmOverloads constructor(
                             _uploadProgressPercent.value = null
                             _showMediaUploadScreen.value = false
                             _isStoryUploadMode.value = false
-                            _effects.emit(OmniEffect.ShowToast(if (isStory) "Story published and will expire after 24 hours." else "Media uploaded to Cloudinary and post saved to Firestore!"))
+                            _effects.emit(OmniEffect.ShowToast(if (isStory) "Story published and will expire after 24 hours." else "Media uploaded to Cloudinary and post saved to MongoDB!"))
                         }
                         is MediaPipelineResult.Failed -> {
                             _isUploadingMedia.value = false
