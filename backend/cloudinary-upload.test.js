@@ -50,3 +50,17 @@ test("story ticket signs a 24-hour public access window and uses the stories fol
   assert.ok(ticket.accessControl.includes("2023-11-14T22:13:20.000Z"));
   assert.ok(ticket.accessControl.includes("2023-11-15T22:13:20.000Z"));
 });
+
+test("avatar upload ticket is scoped to the authenticated user's avatar folder", () => {
+  const ticket = createUploadTicket({
+    uid: "google-user-1",
+    mediaType: "image",
+    purpose: "avatar",
+    env: { CLOUDINARY_CLOUD_NAME: "demo-cloud", CLOUDINARY_API_KEY: "12345", CLOUDINARY_API_SECRET: "secret" },
+    now: () => 1700000000000,
+    uuid: () => "avatar-asset-id"
+  });
+  assert.equal(ticket.folder, "bbiso/users/google-user-1/avatars");
+  assert.equal(ticket.resourceType, "image");
+  assert.equal(ticket.maxBytes, 10 * 1024 * 1024);
+});
