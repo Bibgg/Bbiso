@@ -65,6 +65,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -170,7 +171,18 @@ fun MediaUploadScreen(
         if (uri != null) {
             selectedMediaUri = uri
             selectedFileName = uri.lastPathSegment ?: "Selected Media"
+            val mimeType = context.contentResolver.getType(uri).orEmpty()
+            if (selectedCategory != UploadCategory.STORY) {
+                selectedCategory = if (mimeType.startsWith("video/")) UploadCategory.TUBE else UploadCategory.SNAP
+            }
         }
+    }
+
+    // Open the native Android media picker immediately when Upload is tapped.
+    LaunchedEffect(Unit) {
+        mediaPickerLauncher.launch(
+            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
+        )
     }
 
     // Native Android System File/Document Picker
@@ -864,7 +876,7 @@ fun MediaUploadScreen(
             ) {
                 Text(
                     text = when (uploadPhase) {
-                        is UploadPhase.Idle -> if (selectedCategory == UploadCategory.STORY) "Share Story" else "Upload to OmniBox"
+                        is UploadPhase.Idle -> if (selectedCategory == UploadCategory.STORY) "Share Story" else "Publish Post"
                         is UploadPhase.Uploading -> "Streaming Binary Chunks..."
                         is UploadPhase.Processing -> "Transcoding..."
                         is UploadPhase.Completed -> "Published!"
