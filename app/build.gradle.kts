@@ -29,7 +29,7 @@ android {
     // Cloudflare upload signer. Override with -PbbisoUploadWorkerUrl=... or BBISO_UPLOAD_WORKER_URL.
     val uploadWorkerUrl = (project.findProperty("bbisoUploadWorkerUrl") as String?)
       ?: System.getenv("BBISO_UPLOAD_WORKER_URL")
-      ?: "https://bbiso-upload.bibekgc07.workers.dev"
+      ?: "https://bbiso-api.bibekgc07.workers.dev"
     buildConfigField("String", "CLOUDFLARE_UPLOAD_WORKER_URL", "\"${uploadWorkerUrl.trimEnd('/')}\"")
   }
 
