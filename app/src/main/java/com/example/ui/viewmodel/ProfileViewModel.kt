@@ -98,7 +98,7 @@ class ProfileViewModel(application: Application) : AndroidViewModel(application)
         transient
     ) { uid, profile, postDocs, tab, t ->
         val posts = postDocs
-            .sortedByDescending { it.createdAt?.seconds ?: 0L }
+            .sortedByDescending { it.createdAt?.time ?: 0L }
             .map { it.toFeedPost(currentUserId = uid) }
         val videos = posts.filter { post ->
             post.format == PostFormat.TUBE || post.videoDuration != null ||
@@ -159,7 +159,7 @@ class ProfileViewModel(application: Application) : AndroidViewModel(application)
         transient.value = transient.value.copy(message = null, errorMessage = null)
     }
 
-    /** Compresses the picked photo, uploads it to Storage and saves the new URL on the profile. */
+    /** Compresses the picked photo, uploads it to Cloudinary and saves the new URL on the profile. */
     fun uploadProfilePhoto(uri: Uri) {
         val uid = auth.currentUser?.uid ?: run {
             transient.value = transient.value.copy(errorMessage = "Log in to change your photo")
@@ -170,7 +170,7 @@ class ProfileViewModel(application: Application) : AndroidViewModel(application)
             val result = ImageCompressor.compressForAvatar(getApplication(), uri)
                 .mapCatching { compressed -> storageRepo.uploadProfilePhoto(compressed, uid).getOrThrow() }
                 .mapCatching { url ->
-                    // Cache-bust: the storage path is fixed (profile.jpg), so add a version to the URL.
+                    // Cache-bust: the Cloudinary public ID is fixed for the profile image, so add a version to the URL.
                     val versioned = if (url.contains("?")) "$url&v=${System.currentTimeMillis()}" else "$url?v=${System.currentTimeMillis()}"
                     authRepo.updateUserProfile(avatarUrl = versioned).getOrThrow()
                 }
