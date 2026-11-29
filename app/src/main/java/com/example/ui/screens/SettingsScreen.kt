@@ -484,7 +484,7 @@ fun SettingsScreen(
             onSaved = { updated ->
                 showEditProfileDialog = false
                 onProfileUpdated(updated)
-                feedbackMessage = "Profile updated and synced to Cloud Firestore!"
+                feedbackMessage = "Profile updated and synced to Bbiso MongoDB!"
             }
         )
     }
@@ -619,7 +619,7 @@ fun SettingsScreen(
             containerColor = DarkSurfaceLow,
             title = { Text("Sign Out of OmniBox?", color = Color.White, fontWeight = FontWeight.Bold) },
             text = {
-                Text("Your profile, liked posts, and bookmarks are backed up safely in Cloud Firestore and will be restored next time you log in.", color = TextSecondary, fontSize = 13.sp)
+                Text("Your profile, liked posts, and bookmarks are backed up in Bbiso's MongoDB backend and will be restored when you log in.", color = TextSecondary, fontSize = 13.sp)
             },
             confirmButton = {
                 Button(
@@ -647,7 +647,7 @@ fun SettingsScreen(
             containerColor = DarkSurfaceLow,
             title = { Text("Permanently Delete Account?", color = Color.Red, fontWeight = FontWeight.Bold) },
             text = {
-                Text("Warning: This will permanently delete your OmniBox profile, release your unique @${userProfile?.username} handle, and erase all your data from Cloud Firestore. This cannot be undone.", color = TextSecondary, fontSize = 13.sp)
+                Text("Warning: This will permanently delete your OmniBox profile, release your unique @${userProfile?.username} handle, and erase all your data from the Bbiso backend. This cannot be undone.", color = TextSecondary, fontSize = 13.sp)
             },
             confirmButton = {
                 Button(
