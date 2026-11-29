@@ -163,7 +163,11 @@ class OmniViewModel @JvmOverloads constructor(
         viewModelScope.launch {
             try {
                 backendRepository.observePosts(null).collect { postDocs ->
-                    val feedPosts = postDocs.map { it.toFeedPost(likedPostIds = _userLikedPostIds.value) }
+                    val feedPosts = postDocs.map { doc ->
+                        doc.toFeedPost(likedPostIds = _userLikedPostIds.value).copy(
+                            isBookmarked = _userBookmarkedPostIds.value.contains(doc.postId)
+                        )
+                    }
                     _cloudPosts.value = feedPosts
                 }
             } catch (e: Exception) {
