@@ -574,7 +574,7 @@ app.post("/api/forum/:id/replies", requireAuth, async (req, res, next) => {
 });
 // Firebase ID tokens are verified against Google's published signing certificates.
 app.post("/api/media/upload-signature", requireFirebaseAuth(process.env.FIREBASE_PROJECT_ID), (req, res) => {
-  const schema = z.object({ mediaType: z.enum(["video", "image"]), purpose: z.enum(["post", "story"]) }).strict();
+  const schema = z.object({ mediaType: z.enum(["video", "image"]), purpose: z.enum(["post", "story", "avatar"]) }).strict();
   const parsed = schema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Choose a valid media type and upload purpose" });
   try {
