@@ -185,6 +185,12 @@ class OmniFirestoreRepository(private val context: Context) {
         Result.success(Unit)
     } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
 
+    suspend fun createComment(postId: String, parentId: String?, text: String): Result<Unit> = try {
+        val body = JSONObject().put("body", text).put("parentId", parentId ?: JSONObject.NULL)
+        api.request("/api/posts/$postId/comments", "POST", body)
+        Result.success(Unit)
+    } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
+
     suspend fun markStoryViewed(storyId: String): Result<Unit> = try {
         api.request("/api/stories/$storyId/views", "POST")
         Result.success(Unit)
