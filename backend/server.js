@@ -23,10 +23,18 @@ app.use("/api/media/upload-signature", rateLimit({ windowMs: 60 * 60 * 1000, lim
 const userSchema = new mongoose.Schema({
   name: { type: String, required: true, trim: true, maxlength: 60 },
   email: { type: String, required: true, unique: true, lowercase: true, trim: true },
-  passwordHash: { type: String, required: true, select: false },
+  // Google/Firebase is the only sign-in provider for new accounts. Keep an optional
+  // passwordHash only so existing legacy records are not invalidated during migration.
+  passwordHash: { type: String, required: false, select: false },
+  firebaseUid: { type: String, unique: true, sparse: true, index: true },
   handle: { type: String, required: true, unique: true, lowercase: true, trim: true },
   avatarUrl: { type: String, default: "" },
-  createdAt: { type: Date, default: Date.now }
+  bio: { type: String, default: "", maxlength: 500 },
+  dob: { type: String, default: "", maxlength: 32 },
+  phoneNumber: { type: String, default: "", maxlength: 32 },
+  privateAccount: { type: Boolean, default: false },
+  createdAt: { type: Date, default: Date.now },
+  updatedAt: { type: Date, default: Date.now }
 });
 const User = mongoose.model("User", userSchema);
 
@@ -83,6 +91,46 @@ const loginSchema = z.object({
   password: z.string().min(1).refine(value => Buffer.byteLength(value, "utf8") <= 72)
 });
 app.get("/health", (_req, res) => res.json({ ok: true, service: "bbiso-api", database: mongoose.connection.readyState === 1 ? "connected" : "disconnected" }));
+
+// Google-only login bridge: Firebase proves the Google identity; this API issues
+// the Bbiso JWT used for MongoDB-backed application endpoints.
+app.post("/api/auth/google", requireFirebaseAuth(process.env.FIREBASE_PROJECT_ID), async (req, res, next) => {
+  try {
+    const { uid, email, name, picture, emailVerified } = req.firebaseUser;
+    if (!email || !emailVerified) {
+      return res.status(403).json({ error: "A verified Google email is required" });
+    }
+
+    let user = await User.findOne({ $or: [{ firebaseUid: uid }, { email: email.toLowerCase() }] });
+    if (user) {
+      // Link a previously-created account only when the verified Firebase token
+      // presents the same email address.
+      user.firebaseUid = uid;
+      if (!user.name && name) user.name = name.slice(0, 60);
+      if (!user.avatarUrl && picture) user.avatarUrl = picture;
+      user.updatedAt = new Date();
+      await user.save();
+    } else {
+      const displayName = String(name || email.split("@")[0] || "Bbiso User").trim().slice(0, 60) || "Bbiso User";
+      const base = displayName.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 18) || "member";
+      let handle = base;
+      let suffix = 1;
+      while (await User.exists({ handle })) handle = base + (++suffix);
+      user = await User.create({
+        firebaseUid: uid,
+        name: displayName,
+        email: email.toLowerCase(),
+        handle,
+        avatarUrl: typeof picture === "string" && picture.startsWith("https://") ? picture : ""
+      });
+    }
+
+    return res.json({
+      token: signToken(user),
+      user: { id: user.id, uid, name: user.name, email: user.email, handle: user.handle, avatarUrl: user.avatarUrl, bio: user.bio, dob: user.dob, phoneNumber: user.phoneNumber, privateAccount: user.privateAccount }
+    });
+  } catch (e) { next(e); }
+});
 
 app.post("/api/auth/register", async (req, res, next) => {
   try {
