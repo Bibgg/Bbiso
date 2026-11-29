@@ -8,18 +8,20 @@ const { z } = require("zod");
 const { requireFirebaseAuth } = require("./backend-firebase-auth.cjs");
 const { createUploadTicket } = require("./backend-cloudinary-upload.cjs");
 
+let runtimeEnv = { CORS_ORIGIN: "*" };
 const app = express();
+const firebaseAuth = (req, res, next) => requireFirebaseAuth(runtimeEnv.FIREBASE_PROJECT_ID)(req, res, next);
 app.disable("x-powered-by");
 // Render terminates TLS and forwards requests through one trusted proxy hop.
 app.set("trust proxy", 1);
 app.use(helmet());
-app.use(cors({ origin: process.env.CORS_ORIGIN ? process.env.CORS_ORIGIN.split(",") : true }));
+app.use((req, res, next) => cors({ origin: runtimeEnv.CORS_ORIGIN ? runtimeEnv.CORS_ORIGIN.split(",") : true })(req, res, next));
 app.use(express.json({ limit: "1mb" }));
 app.use(async (_req, res, next) => {
   try {
-    if (!process.env.MONGO_URI) return res.status(503).json({ error: "Database is not configured" });
+    if (!runtimeEnv.MONGO_URI) return res.status(503).json({ error: "Database is not configured" });
     if (mongoose.connection.readyState !== 1) {
-      await mongoose.connect(process.env.MONGO_URI, { serverSelectionTimeoutMS: 8000, maxPoolSize: 5, minPoolSize: 0, maxIdleTimeMS: 60000 });
+      await mongoose.connect(runtimeEnv.MONGO_URI, { serverSelectionTimeoutMS: 8000, maxPoolSize: 5, minPoolSize: 0, maxIdleTimeMS: 60000 });
     }
     return next();
   } catch (error) {
@@ -175,7 +177,7 @@ async function findUserByUid(uid) {
 
 
 function signToken(user) {
-  return jwt.sign({ sub: user._id.toString(), email: user.email }, process.env.JWT_SECRET, { expiresIn: "7d", issuer: "bbiso-api", audience: "bbiso-android" });
+  return jwt.sign({ sub: user._id.toString(), email: user.email }, runtimeEnv.JWT_SECRET, { expiresIn: "7d", issuer: "bbiso-api", audience: "bbiso-android" });
 }
 async function requireAuth(req, res, next) {
   try {
@@ -193,7 +195,7 @@ app.get("/health", (_req, res) => res.json({ ok: true, service: "bbiso-api", dat
 
 // Google-only login bridge: Firebase proves the Google identity; this API issues
 // the Bbiso JWT used for MongoDB-backed application endpoints.
-app.post("/api/auth/google", requireFirebaseAuth(process.env.FIREBASE_PROJECT_ID), async (req, res, next) => {
+app.post("/api/auth/google", firebaseAuth, async (req, res, next) => {
   try {
     const { uid, email, name, picture, emailVerified } = req.firebaseUser;
     if (!email || !emailVerified) {
@@ -579,7 +581,7 @@ app.post("/api/media/upload-signature", requireFirebaseAuth(process.env.FIREBASE
   const parsed = schema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Choose a valid media type and upload purpose" });
   try {
-    const ticket = createUploadTicket({ uid: req.firebaseUser.uid, mediaType: parsed.data.mediaType, purpose: parsed.data.purpose });
+    const ticket = createUploadTicket({ uid: req.firebaseUser.uid, mediaType: parsed.data.mediaType, purpose: parsed.data.purpose, env: runtimeEnv });
     return res.json(ticket);
   } catch (error) {
     if (error.code === "CLOUDINARY_NOT_CONFIGURED") return res.status(503).json({ error: "Media uploads are temporarily unavailable" });
@@ -620,13 +622,16 @@ app.use((err, _req, res, _next) => {
 });
 
 function configureEnv(env) {
-  process.env.MONGO_URI = env.MONGODB_URI || "";
-  process.env.JWT_SECRET = env.JWT_SECRET || "";
-  process.env.FIREBASE_PROJECT_ID = env.FIREBASE_PROJECT_ID || "";
-  process.env.CLOUDINARY_CLOUD_NAME = env.CLOUDINARY_CLOUD_NAME || "";
-  process.env.CLOUDINARY_API_KEY = env.CLOUDINARY_API_KEY || "";
-  process.env.CLOUDINARY_API_SECRET = env.CLOUDINARY_API_SECRET || "";
-  process.env.CORS_ORIGIN = env.CORS_ORIGIN || "*";
+  runtimeEnv = {
+    MONGO_URI: env.MONGODB_URI || "",
+    JWT_SECRET: env.JWT_SECRET || "",
+    FIREBASE_PROJECT_ID: env.FIREBASE_PROJECT_ID || "",
+    CLOUDINARY_CLOUD_NAME: env.CLOUDINARY_CLOUD_NAME || "",
+    CLOUDINARY_API_KEY: env.CLOUDINARY_API_KEY || "",
+    CLOUDINARY_API_SECRET: env.CLOUDINARY_API_SECRET || "",
+    CORS_ORIGIN: env.CORS_ORIGIN || "*"
+  };
+
 }
 
 module.exports = { app, configureEnv };
