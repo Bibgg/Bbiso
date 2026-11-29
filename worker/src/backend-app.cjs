@@ -631,7 +631,7 @@ function configureEnv(env) {
     CLOUDINARY_API_SECRET: env.CLOUDINARY_API_SECRET || "",
     CORS_ORIGIN: env.CORS_ORIGIN || "*"
   };
-
+  return runtimeEnv;
 }
 
 module.exports = { app, configureEnv };
