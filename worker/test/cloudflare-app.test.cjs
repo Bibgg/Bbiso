@@ -29,7 +29,7 @@ test("Cloudflare Express port includes all existing Bbiso API route groups", () 
 });
 
 test("Cloudflare bindings are mapped to the existing Express environment contract", () => {
-  configureEnv({
+  const config = configureEnv({
     MONGODB_URI: "mongodb://example.invalid/bbiso",
     JWT_SECRET: "test-secret-with-at-least-32-characters",
     FIREBASE_PROJECT_ID: "bbiso-99158",
@@ -38,8 +38,8 @@ test("Cloudflare bindings are mapped to the existing Express environment contrac
     CLOUDINARY_API_SECRET: "test-secret",
     CORS_ORIGIN: "*"
   });
-  assert.equal(process.env.MONGO_URI, "mongodb://example.invalid/bbiso");
-  assert.equal(process.env.JWT_SECRET, "test-secret-with-at-least-32-characters");
-  assert.equal(process.env.FIREBASE_PROJECT_ID, "bbiso-99158");
-  assert.equal(process.env.CLOUDINARY_CLOUD_NAME, "rgsshthg");
+  assert.equal(config.MONGO_URI, "mongodb://example.invalid/bbiso");
+  assert.equal(config.JWT_SECRET, "test-secret-with-at-least-32-characters");
+  assert.equal(config.FIREBASE_PROJECT_ID, "bbiso-99158");
+  assert.equal(config.CLOUDINARY_CLOUD_NAME, "rgsshthg");
 });
