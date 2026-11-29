@@ -1,7 +1,6 @@
 require("dotenv").config();
 const express = require("express");
 const mongoose = require("mongoose");
-const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 const helmet = require("helmet");
 const cors = require("cors");
@@ -23,9 +22,6 @@ app.use("/api/media/upload-signature", rateLimit({ windowMs: 60 * 60 * 1000, lim
 const userSchema = new mongoose.Schema({
   name: { type: String, required: true, trim: true, maxlength: 60 },
   email: { type: String, required: true, unique: true, lowercase: true, trim: true },
-  // Google/Firebase is the only sign-in provider for new accounts. Keep an optional
-  // passwordHash only so existing legacy records are not invalidated during migration.
-  passwordHash: { type: String, required: false, select: false },
   firebaseUid: { type: String, unique: true, sparse: true, index: true },
   handle: { type: String, required: true, unique: true, lowercase: true, trim: true },
   avatarUrl: { type: String, default: "" },
@@ -181,15 +177,6 @@ async function requireAuth(req, res, next) {
     next();
   } catch { return res.status(401).json({ error: "Invalid or expired token" }); }
 }
-const registerSchema = z.object({
-  name: z.string().trim().min(2).max(60),
-  email: z.string().trim().email().max(254),
-  password: z.string().min(10).refine(value => Buffer.byteLength(value, "utf8") <= 72, "Password must be at most 72 UTF-8 bytes")
-});
-const loginSchema = z.object({
-  email: z.string().trim().email().max(254),
-  password: z.string().min(1).refine(value => Buffer.byteLength(value, "utf8") <= 72)
-});
 app.get("/health", (_req, res) => res.json({ ok: true, service: "bbiso-api", database: mongoose.connection.readyState === 1 ? "connected" : "disconnected" }));
 
 // Google-only login bridge: Firebase proves the Google identity; this API issues
@@ -231,33 +218,6 @@ app.post("/api/auth/google", requireFirebaseAuth(process.env.FIREBASE_PROJECT_ID
     });
   } catch (e) { next(e); }
 });
-
-app.post("/api/auth/register", async (req, res, next) => {
-  try {
-    const parsed = registerSchema.safeParse(req.body);
-    if (!parsed.success) return res.status(400).json({ error: "Enter a valid name, email and password (10-72 characters)." });
-    const email = parsed.data.email.toLowerCase();
-    if (await User.exists({ email })) return res.status(409).json({ error: "Email is already registered" });
-    const base = parsed.data.name.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 18) || "member";
-    let handle = base, suffix = 1;
-    while (await User.exists({ handle })) handle = base + (++suffix);
-    const user = await User.create({ name: parsed.data.name, email, handle, passwordHash: await bcrypt.hash(parsed.data.password, 12) });
-    res.status(201).json({ token: signToken(user), user: { id: user.id, name: user.name, email: user.email, handle: user.handle, avatarUrl: user.avatarUrl } });
-  } catch (e) { next(e); }
-});
-app.post("/api/auth/login", async (req, res, next) => {
-  try {
-    const parsed = loginSchema.safeParse(req.body || {});
-    if (!parsed.success) return res.status(400).json({ error: "Enter a valid email and password" });
-    const email = parsed.data.email.toLowerCase();
-    const password = parsed.data.password;
-    const user = await User.findOne({ email }).select("+passwordHash");
-    if (!user || !(await bcrypt.compare(password, user.passwordHash))) return res.status(401).json({ error: "Email or password is incorrect" });
-    res.json({ token: signToken(user), user: { id: user.id, name: user.name, email: user.email, handle: user.handle, avatarUrl: user.avatarUrl } });
-  } catch (e) { next(e); }
-});
-app.get("/api/auth/me", requireAuth, (req, res) => res.json({ user: { id: req.user.id, name: req.user.name, email: req.user.email, handle: req.user.handle, avatarUrl: req.user.avatarUrl } }));
-
 
 app.get("/api/users/handle-availability", requireAuth, async (req, res, next) => {
   try {
