@@ -36,23 +36,33 @@ jobs:
           gradle-version: '9.3.1'
           cache-disabled: false
 
-      # app/build.gradle.kts signs debug builds with the root-level debug.keystore.
-      # Use the fixed keystore stored in the BBISO_DEBUG_KEYSTORE_BASE64 secret so every
-      # APK has the same SHA-1 (registered in Firebase for Google Sign-In).
-      # Forks without the secret fall back to a throwaway key (Google Sign-In won't work there).
-      - name: Restore fixed Android debug keystore
+      # Never generate a replacement key. The fixed key is required for Firebase Google Sign-In.
+      - name: Restore and verify fixed Android signing keystore
         env:
           DEBUG_KEYSTORE_BASE64: ${{ secrets.BBISO_DEBUG_KEYSTORE_BASE64 }}
         run: |
-          if [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
-            echo "$DEBUG_KEYSTORE_BASE64" | base64 --decode > debug.keystore
-          else
-            echo "::warning::BBISO_DEBUG_KEYSTORE_BASE64 secret not set; generating a temporary key. Google Sign-In will fail with this APK."
-            keytool -genkeypair -v -keystore debug.keystore -storepass android \
-              -alias androiddebugkey -keypass android \
-              -dname "CN=Android Debug,O=Android,C=US" -keyalg RSA -keysize 2048 -validity 10000
+          if [ -z "$DEBUG_KEYSTORE_BASE64" ]; then
+            echo "::error::BBISO_DEBUG_KEYSTORE_BASE64 is required. Refusing to build an APK with a different signing identity."
+            exit 1
           fi
-          keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey | grep -E "SHA1|SHA256"
+
+          echo "$DEBUG_KEYSTORE_BASE64" | base64 --decode > debug.keystore
+          chmod 600 debug.keystore
+          keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey > signing-certificate.txt 2>&1
+
+          ACTUAL_SHA1="$(sed -n 's/.*SHA1: *//p' signing-certificate.txt | head -n 1 | tr -d '[:space:]' | tr '[:lower:]' '[:upper:]')"
+          ACTUAL_SHA256="$(sed -n 's/.*SHA256: *//p' signing-certificate.txt | head -n 1 | tr -d '[:space:]' | tr '[:lower:]' '[:upper:]')"
+          EXPECTED_SHA1="D0:88:01:10:6F:46:BE:DA:83:63:6C:94:3B:A9:51:52:17:A8:25:2C"
+          EXPECTED_SHA256="46:5B:78:8E:FD:44:3A:65:77:A6:12:B2:56:88:7E:CD:60:94:D3:10:22:7D:57:43:BA:DF:53:87:54:68:A7:DD"
+
+          echo "Verified fixed signing certificate:"
+          echo "SHA1: $ACTUAL_SHA1"
+          echo "SHA256: $ACTUAL_SHA256"
+
+          if [ "$ACTUAL_SHA1" != "$EXPECTED_SHA1" ] || [ "$ACTUAL_SHA256" != "$EXPECTED_SHA256" ]; then
+            echo "::error::Signing certificate does not match the fixed Bbiso Firebase fingerprints. APK build stopped."
+            exit 1
+          fi
 
       - name: Run Android unit tests
         run: gradle --no-daemon --stacktrace :app:testDebugUnitTest
@@ -64,6 +74,20 @@ jobs:
         run: |
           test -s app/build/outputs/apk/debug/app-debug.apk
           ls -lh app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Verify APK signing certificate
+        run: |
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          test -n "$APKSIGNER"
+          "$APKSIGNER" verify --print-certs app/build/outputs/apk/debug/app-debug.apk > apk-signature.txt 2>&1
+          ACTUAL_SHA1="$(sed -n 's/.*certificate SHA-1 digest: *//p' apk-signature.txt | head -n 1 | tr -d '[:space:]' | tr '[:lower:]' 'upper')"
+          ACTUAL_SHA256="$(sed -n 's/.*certificate SHA-256 digest: *//p' apk-signature.txt | head -n 1 | tr -d '[:space:]' | tr '[:lower:]' 'upper')"
+          EXPECTED_SHA1="D08801106F46BEDA83636C943BA9515217A8252C"
+          EXPECTED_SHA256="465B788EFD443A6577A612B256887ECD6094D310227D5743BADF53875468A7DD"
+          echo "APK SHA1: $ACTUAL_SHA1"
+          echo "APK SHA256: $ACTUAL_SHA256"
+          test "$ACTUAL_SHA1" = "$EXPECTED_SHA1"
+          test "$ACTUAL_SHA256" = "$EXPECTED_SHA256"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
