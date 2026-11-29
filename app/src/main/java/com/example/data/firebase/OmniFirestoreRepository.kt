@@ -1,25 +1,19 @@
 package com.example.data.firebase
 
 import android.content.Context
-import com.example.R
 import com.example.data.model.OmniChatDocument
 import com.example.data.model.OmniChatMessageDocument
 import com.example.data.model.OmniPostDocument
 import com.example.data.model.OmniStoryDocument
 import com.example.data.model.UserProfile
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.firestore.FieldValue
-import com.google.firebase.firestore.FirebaseFirestore
-import com.google.firebase.firestore.Query
-import com.google.firebase.firestore.snapshots
+import com.google.firebase.Timestamp
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.tasks.await
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.Date
 
 data class UserRestoreData(
     val profile: UserProfile?,
@@ -28,352 +22,216 @@ data class UserRestoreData(
     val bookmarkedPostIds: Set<String>
 )
 
-class OmniFirestoreRepository(
-    private val context: Context,
-    private val db: FirebaseFirestore = FirebaseFirestore.getInstance(
-        context.getString(R.string.firestore_database_id)
-    ),
-    private val auth: FirebaseAuth = FirebaseAuth.getInstance()
-) {
+/**
+ * Compatibility facade for the UI while all persistence is moved to Render + MongoDB.
+ * There are no Firestore SDK calls in this repository.
+ */
+class OmniFirestoreRepository(private val context: Context) {
+    private val api = BbisoApiClient(context)
 
-    private fun requireUserId(): String {
-        return auth.currentUser?.uid
-            ?: throw IllegalStateException("User must be authenticated before performing Firestore operation")
-    }
-
-    /**
-     * Real-time observation of user profile
-     */
-    fun observeUserProfile(userId: String): Flow<UserProfile?> {
-        val path = "users/$userId"
-        return db.collection("users").document(userId)
-            .snapshots()
-            .map { snapshot ->
-                if (snapshot.exists()) {
-                    snapshot.toObject(UserProfile::class.java)
-                } else null
-            }
-            .catch { e ->
-                if (e is Exception) handleFirestoreError(e, OperationType.GET, path)
-                throw e
-            }
-            .flowOn(Dispatchers.IO)
-    }
-
-    /**
-     * Fetch user profile once
-     */
-    suspend fun getUserProfile(userId: String): UserProfile? {
-        val path = "users/$userId"
-        return try {
-            val snapshot = db.collection("users").document(userId).get().await()
-            if (snapshot.exists()) snapshot.toObject(UserProfile::class.java) else null
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.GET, path)
-            null
+    private fun date(value: JSONObject, key: String): Timestamp? {
+        val raw = value.optString(key)
+        if (raw.isBlank() || raw == "null") return null
+        return try { Timestamp(Date(java.time.Instant.parse(raw).toEpochMilli())) }
+        catch (_: Exception) {
+            try { Timestamp(Date(value.optLong(key))) } catch (_: Exception) { null }
         }
     }
 
-    /**
-     * Real-time observation of feed posts across formats (Tube, Snap, Chatter, Forum)
-     */
-    fun observePosts(formatFilter: String? = null): Flow<List<OmniPostDocument>> {
-        val collection = db.collection("posts")
-        val query = if (!formatFilter.isNullOrBlank()) {
-            collection.whereEqualTo("format", formatFilter)
-        } else {
-            collection
-        }
+    private fun profile(json: JSONObject): UserProfile = UserProfile(
+        uid = json.optString("uid", json.optString("id")),
+        email = json.optString("email"),
+        username = json.optString("username", json.optString("handle")),
+        full_name = json.optString("name"),
+        display_name = json.optString("name"),
+        dob = json.optString("dob"),
+        avatar_url = json.optString("avatarUrl"),
+        bio = json.optString("bio"),
+        phone_number = json.optString("phoneNumber"),
+        phone_or_email = json.optString("email"),
+        private_account = json.optBoolean("privateAccount", false)
+    )
 
-        return query
-            .snapshots()
-            .map { snapshot ->
-                snapshot.documents.mapNotNull { it.toObject(OmniPostDocument::class.java)?.copy(postId = it.id) }
-            }
-            .catch { e ->
-                if (e is Exception) handleFirestoreError(e, OperationType.LIST, "posts")
-                emit(emptyList())
-            }
-            .flowOn(Dispatchers.IO)
+    private fun post(json: JSONObject): OmniPostDocument = OmniPostDocument(
+        postId = json.optString("postId", json.optString("id", json.optString("_id"))),
+        uid = json.optString("uid", json.optString("authorUid")),
+        authorName = json.optString("authorName"),
+        authorAvatarUrl = json.optString("authorAvatarUrl"),
+        authorHandle = json.optString("authorHandle"),
+        mediaUrl = json.optString("mediaUrl"),
+        mediaType = json.optString("mediaType", "none"),
+        thumbnailUrl = json.optString("thumbnailUrl"),
+        cloudinaryPublicId = json.optString("cloudinaryPublicId"),
+        mediaBytes = json.optLong("mediaBytes"),
+        durationSeconds = if (json.isNull("durationSeconds")) null else json.optDouble("durationSeconds"),
+        tags = json.optJSONArray("tags").strings(),
+        caption = json.optString("caption"),
+        title = json.optString("title"),
+        format = json.optString("format", "SNAP"),
+        likesCount = json.optLong("likesCount"),
+        commentsCount = json.optLong("commentsCount"),
+        createdAt = date(json, "createdAt"),
+        updatedAt = date(json, "updatedAt")
+    )
+
+    private fun story(json: JSONObject): OmniStoryDocument = OmniStoryDocument(
+        storyId = json.optString("storyId", json.optString("id", json.optString("_id"))),
+        uid = json.optString("uid", json.optString("authorUid")),
+        authorName = json.optString("authorName"),
+        authorAvatarUrl = json.optString("authorAvatarUrl"),
+        authorHandle = json.optString("authorHandle"),
+        mediaUrl = json.optString("mediaUrl"),
+        mediaType = json.optString("mediaType", "photo"),
+        thumbnailUrl = json.optString("thumbnailUrl"),
+        cloudinaryPublicId = json.optString("cloudinaryPublicId"),
+        caption = json.optString("caption"),
+        durationSeconds = if (json.isNull("durationSeconds")) null else json.optDouble("durationSeconds"),
+        createdAt = date(json, "createdAt"),
+        expiresAt = date(json, "expiresAt")
+    )
+
+    private fun JSONArray?.strings(): List<String> =
+        if (this == null) emptyList() else (0 until length()).mapNotNull { optString(it).takeIf(String::isNotBlank) }
+
+    private suspend fun list(path: String): List<JSONObject> {
+        val items = api.publicRequest(path).optJSONArray("items") ?: JSONArray()
+        return (0 until items.length()).mapNotNull { items.optJSONObject(it) }
     }
 
-    /**
-     * Observe or query all posts created by a specific user UID (for Instagram/TikTok style anti-data loss sync)
-     */
-    fun observeUserPosts(userId: String): Flow<List<OmniPostDocument>> {
-        return db.collection("posts")
-            .whereEqualTo("uid", userId)
-            .snapshots()
-            .map { snapshot ->
-                snapshot.documents.mapNotNull { it.toObject(OmniPostDocument::class.java)?.copy(postId = it.id) }
-            }
-            .catch { e ->
-                if (e is Exception) handleFirestoreError(e, OperationType.LIST, "posts?uid=$userId")
-                emit(emptyList())
-            }
-            .flowOn(Dispatchers.IO)
-    }
-
-    /** Observe only stories whose 24-hour visibility window has not expired. */
-    fun observeStories(): Flow<List<OmniStoryDocument>> {
-        return db.collection("stories")
-            .whereGreaterThan("expiresAt", com.google.firebase.Timestamp.now())
-            .snapshots()
-            .map { snapshot ->
-                snapshot.documents.mapNotNull { it.toObject(OmniStoryDocument::class.java)?.copy(storyId = it.id) }
-                    .filter { it.expiresAt?.toDate()?.time?.let { expiry -> expiry > System.currentTimeMillis() } == true }
-                    .sortedByDescending { it.createdAt?.toDate()?.time ?: 0L }
-            }
-            .catch { e ->
-                if (e is Exception) handleFirestoreError(e, OperationType.LIST, "stories")
-                emit(emptyList())
-            }
-            .flowOn(Dispatchers.IO)
-    }
-
-    /** Publish a story document after Cloudinary confirms the media upload. */
-    suspend fun createStory(story: OmniStoryDocument): Result<String> {
-        val uid = requireUserId()
-        val storiesRef = db.collection("stories")
-        val newDocRef = if (story.storyId.isNotBlank()) storiesRef.document(story.storyId) else storiesRef.document()
-        return try {
-            newDocRef.set(story.copy(storyId = newDocRef.id, uid = uid)).await()
-            Result.success(newDocRef.id)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.CREATE, newDocRef.path)
-            Result.failure(e)
+    fun observeUserProfile(userId: String): Flow<UserProfile?> = flow {
+        while (true) {
+            try {
+                val json = api.request("/api/users/$userId").optJSONObject("user")
+                emit(if (json == null) null else profile(json))
+            } catch (e: CancellationException) { throw e } catch (_: Exception) { emit(null) }
+            delay(20_000)
         }
     }
 
-    /**
-     * Comprehensive Anti-Data Loss Restore:
-     * When logging back in after app data wipe or device switch, queries:
-     * 1. Profile metadata
-     * 2. All user-created posts/videos
-     * 3. Backed up user likes
-     * 4. Backed up user bookmarks
-     */
+    suspend fun getUserProfile(userId: String): UserProfile? = try {
+        api.request("/api/users/$userId").optJSONObject("user")?.let(::profile)
+    } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+
+    fun observePosts(formatFilter: String? = null): Flow<List<OmniPostDocument>> = flow {
+        while (true) {
+            try {
+                val path = if (formatFilter.isNullOrBlank()) "/api/posts" else "/api/posts?format=$formatFilter"
+                emit(list(path).map(::post))
+            } catch (e: CancellationException) { throw e } catch (_: Exception) { emit(emptyList()) }
+            delay(20_000)
+        }
+    }
+
+    fun observeUserPosts(userId: String): Flow<List<OmniPostDocument>> = flow {
+        while (true) {
+            try { emit(list("/api/posts?uid=$userId").map(::post)) }
+            catch (e: CancellationException) { throw e } catch (_: Exception) { emit(emptyList()) }
+            delay(20_000)
+        }
+    }
+
+    fun observeStories(): Flow<List<OmniStoryDocument>> = flow {
+        while (true) {
+            try { emit(list("/api/stories").map(::story).filter { (it.expiresAt?.toDate()?.time ?: 0L) > System.currentTimeMillis() }) }
+            catch (e: CancellationException) { throw e } catch (_: Exception) { emit(emptyList()) }
+            delay(20_000)
+        }
+    }
+
+    suspend fun createStory(story: OmniStoryDocument): Result<String> = try {
+        val body = JSONObject()
+            .put("mediaUrl", story.mediaUrl)
+            .put("mediaType", story.mediaType)
+            .put("thumbnailUrl", story.thumbnailUrl)
+            .put("cloudinaryPublicId", story.cloudinaryPublicId)
+            .put("caption", story.caption)
+            .put("durationSeconds", story.durationSeconds ?: JSONObject.NULL)
+            .put("expiresAt", (story.expiresAt?.toDate()?.time ?: (System.currentTimeMillis() + 86_400_000L)) / 1000L)
+        val item = api.request("/api/stories", "POST", body).optJSONObject("item")
+        Result.success(item?.optString("id").orEmpty().ifBlank { item?.optString("storyId").orEmpty() })
+    } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
+
     suspend fun restoreUserData(userId: String): UserRestoreData {
-        val profile = getUserProfile(userId)
-
-        val userPosts = try {
-            val snapshot = db.collection("posts").whereEqualTo("uid", userId).get().await()
-            snapshot.documents.mapNotNull { it.toObject(OmniPostDocument::class.java)?.copy(postId = it.id) }
-        } catch (e: Exception) {
-            emptyList()
-        }
-
-        val likes = try {
-            val snapshot = db.collection("users").document(userId).collection("likes").get().await()
-            snapshot.documents.map { it.id }.toSet()
-        } catch (e: Exception) {
-            emptySet()
-        }
-
-        val bookmarks = try {
-            val snapshot = db.collection("users").document(userId).collection("bookmarks").get().await()
-            snapshot.documents.map { it.id }.toSet()
-        } catch (e: Exception) {
-            emptySet()
-        }
-
-        return UserRestoreData(
-            profile = profile,
-            posts = userPosts,
-            likedPostIds = likes,
-            bookmarkedPostIds = bookmarks
-        )
+        val data = api.request("/api/users/me/interactions")
+        val likes = data.optJSONArray("likedPostIds").strings().toSet()
+        val bookmarks = data.optJSONArray("bookmarkedPostIds").strings().toSet()
+        val posts = try { list("/api/posts?uid=$userId").map(::post) } catch (_: Exception) { emptyList() }
+        return UserRestoreData(getUserProfile(userId), posts, likes, bookmarks)
     }
 
-    /**
-     * Create a new post in Cloud Firestore
-     */
-    suspend fun createPost(post: OmniPostDocument): Result<String> {
-        val uid = requireUserId()
-        val postsRef = db.collection("posts")
-        val newDocRef = if (post.postId.isNotBlank()) postsRef.document(post.postId) else postsRef.document()
+    suspend fun createPost(post: OmniPostDocument): Result<String> = try {
+        val body = JSONObject()
+            .put("mediaUrl", post.mediaUrl)
+            .put("mediaType", post.mediaType)
+            .put("thumbnailUrl", post.thumbnailUrl)
+            .put("cloudinaryPublicId", post.cloudinaryPublicId)
+            .put("mediaBytes", post.mediaBytes)
+            .put("durationSeconds", post.durationSeconds ?: JSONObject.NULL)
+            .put("caption", post.caption)
+            .put("title", post.title)
+            .put("format", post.format)
+            .put("tags", JSONArray(post.tags))
+        val item = api.request("/api/posts", "POST", body).optJSONObject("item")
+        Result.success(item?.optString("id").orEmpty().ifBlank { item?.optString("postId").orEmpty() })
+    } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
 
-        val postToSave = post.copy(
-            postId = newDocRef.id,
-            uid = uid
-        )
+    suspend fun toggleLike(postId: String, isLikedNow: Boolean): Result<Unit> = try {
+        api.request("/api/posts/$postId/like", if (isLikedNow) "POST" else "DELETE")
+        Result.success(Unit)
+    } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
 
-        return try {
-            newDocRef.set(postToSave).await()
-            Result.success(newDocRef.id)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.CREATE, newDocRef.path)
-            Result.failure(e)
+    suspend fun toggleBookmark(postId: String, isBookmarkedNow: Boolean): Result<Unit> = try {
+        api.request("/api/posts/$postId/bookmark", if (isBookmarkedNow) "POST" else "DELETE")
+        Result.success(Unit)
+    } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
+
+    suspend fun markStoryViewed(storyId: String): Result<Unit> = try {
+        api.request("/api/stories/$storyId/views", "POST")
+        Result.success(Unit)
+    } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
+
+    fun observeUserLikes(userId: String): Flow<Set<String>> = flow {
+        while (true) {
+            try { emit(api.request("/api/users/me/interactions").optJSONArray("likedPostIds").strings().toSet()) }
+            catch (e: CancellationException) { throw e } catch (_: Exception) { emit(emptySet()) }
+            delay(20_000)
         }
     }
 
-    /**
-     * Increment or decrement likes count on post, and back up like permanently under users/{uid}/likes/{postId}
-     */
-    suspend fun toggleLike(postId: String, isLikedNow: Boolean): Result<Unit> {
-        val uid = auth.currentUser?.uid
-        val docRef = db.collection("posts").document(postId)
-        return try {
-            val delta = if (isLikedNow) 1L else -1L
-            docRef.update("likesCount", FieldValue.increment(delta)).await()
-
-            // Anti-data loss backup under user's permanent UID
-            if (uid != null) {
-                val userLikeRef = db.collection("users").document(uid).collection("likes").document(postId)
-                if (isLikedNow) {
-                    userLikeRef.set(mapOf("postId" to postId, "likedAt" to FieldValue.serverTimestamp())).await()
-                } else {
-                    userLikeRef.delete().await()
-                }
-            }
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.UPDATE, docRef.path)
-            Result.failure(e)
+    fun observeUserBookmarks(userId: String): Flow<Set<String>> = flow {
+        while (true) {
+            try { emit(api.request("/api/users/me/interactions").optJSONArray("bookmarkedPostIds").strings().toSet()) }
+            catch (e: CancellationException) { throw e } catch (_: Exception) { emit(emptySet()) }
+            delay(20_000)
         }
     }
 
-    /**
-     * Permanent anti-data-loss bookmark backup under users/{uid}/bookmarks/{postId}
-     */
-    suspend fun toggleBookmark(postId: String, isBookmarkedNow: Boolean): Result<Unit> {
-        val uid = auth.currentUser?.uid ?: return Result.success(Unit)
-        val bookmarkRef = db.collection("users").document(uid).collection("bookmarks").document(postId)
-        return try {
-            if (isBookmarkedNow) {
-                bookmarkRef.set(mapOf("postId" to postId, "bookmarkedAt" to FieldValue.serverTimestamp())).await()
-            } else {
-                bookmarkRef.delete().await()
-            }
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.WRITE, bookmarkRef.path)
-            Result.failure(e)
+    fun observeUserChats(): Flow<List<OmniChatDocument>> = flow {
+        while (true) {
+            try {
+                val items = api.request("/api/chats").optJSONArray("items") ?: JSONArray()
+                emit((0 until items.length()).mapNotNull { i ->
+                    items.optJSONObject(i)?.let { OmniChatDocument(it.optString("chatId"), it.optJSONArray("participants").strings(), it.optString("lastMessage"), date(it, "updatedAt")) }
+                })
+            } catch (e: CancellationException) { throw e } catch (_: Exception) { emit(emptyList()) }
+            delay(15_000)
         }
     }
 
-    /** Record one view per signed-in viewer for an active story. */
-    suspend fun markStoryViewed(storyId: String): Result<Unit> {
-        val uid = requireUserId()
-        val viewRef = db.collection("stories").document(storyId).collection("views").document(uid)
-        return try {
-            viewRef.set(mapOf("viewerUid" to uid, "viewedAt" to FieldValue.serverTimestamp())).await()
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.WRITE, viewRef.path)
-            Result.failure(e)
+    fun observeMessages(chatId: String): Flow<List<OmniChatMessageDocument>> = flow {
+        while (true) {
+            try {
+                val items = api.request("/api/chats/$chatId/messages").optJSONArray("items") ?: JSONArray()
+                emit((0 until items.length()).mapNotNull { i ->
+                    items.optJSONObject(i)?.let { OmniChatMessageDocument(it.optString("messageId"), chatId, it.optString("senderUid"), it.optString("text"), it.optString("mediaUrl"), date(it, "createdAt")) }
+                })
+            } catch (e: CancellationException) { throw e } catch (_: Exception) { emit(emptyList()) }
+            delay(5_000)
         }
     }
 
-    /**
-     * Real-time observation of user's backed-up liked post IDs
-     */
-    fun observeUserLikes(userId: String): Flow<Set<String>> {
-        return db.collection("users").document(userId).collection("likes")
-            .snapshots()
-            .map { snapshot ->
-                snapshot.documents.map { it.id }.toSet()
-            }
-            .catch { e ->
-                if (e is Exception) handleFirestoreError(e, OperationType.LIST, "users/$userId/likes")
-                emit(emptySet())
-            }
-            .flowOn(Dispatchers.IO)
-    }
-
-    /**
-     * Real-time observation of user's backed-up bookmarked post IDs
-     */
-    fun observeUserBookmarks(userId: String): Flow<Set<String>> {
-        return db.collection("users").document(userId).collection("bookmarks")
-            .snapshots()
-            .map { snapshot ->
-                snapshot.documents.map { it.id }.toSet()
-            }
-            .catch { e ->
-                if (e is Exception) handleFirestoreError(e, OperationType.LIST, "users/$userId/bookmarks")
-                emit(emptySet())
-            }
-            .flowOn(Dispatchers.IO)
-    }
-
-    /**
-     * Real-time observation of direct message chats for current user
-     */
-    fun observeUserChats(): Flow<List<OmniChatDocument>> {
-        val uid = requireUserId()
-        return db.collection("chats")
-            .whereArrayContains("participants", uid)
-            .snapshots()
-            .map { snapshot ->
-                snapshot.documents.mapNotNull { it.toObject(OmniChatDocument::class.java) }
-            }
-            .catch { e ->
-                if (e is Exception) handleFirestoreError(e, OperationType.LIST, "chats")
-                throw e
-            }
-            .flowOn(Dispatchers.IO)
-    }
-
-    /**
-     * Real-time observation of messages in a chat thread
-     */
-    fun observeMessages(chatId: String): Flow<List<OmniChatMessageDocument>> {
-        return db.collection("chats").document(chatId).collection("messages")
-            .orderBy("createdAt", Query.Direction.ASCENDING)
-            .snapshots()
-            .map { snapshot ->
-                snapshot.documents.mapNotNull { it.toObject(OmniChatMessageDocument::class.java) }
-            }
-            .catch { e ->
-                if (e is Exception) handleFirestoreError(e, OperationType.LIST, "chats/$chatId/messages")
-                throw e
-            }
-            .flowOn(Dispatchers.IO)
-    }
-
-    /**
-     * Send message in chat thread
-     */
-    suspend fun sendMessage(chatId: String, text: String, mediaUrl: String = ""): Result<Unit> {
-        val uid = requireUserId()
-        val chatRef = db.collection("chats").document(chatId)
-        val msgRef = chatRef.collection("messages").document()
-
-        val message = OmniChatMessageDocument(
-            messageId = msgRef.id,
-            chatId = chatId,
-            senderUid = uid,
-            text = text,
-            mediaUrl = mediaUrl
-        )
-
-        return try {
-            val batch = db.batch()
-            batch.set(msgRef, message)
-            batch.update(chatRef, mapOf(
-                "lastMessage" to text.ifBlank { "Attachment" },
-                "updatedAt" to FieldValue.serverTimestamp()
-            ))
-            batch.commit().await()
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.WRITE, msgRef.path)
-            Result.failure(e)
-        }
-    }
+    suspend fun sendMessage(chatId: String, text: String, mediaUrl: String = ""): Result<Unit> = try {
+        api.request("/api/chats/$chatId/messages", "POST", JSONObject().put("text", text).put("mediaUrl", mediaUrl))
+        Result.success(Unit)
+    } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
 }
