@@ -94,7 +94,7 @@ class MediaUploadWorker(
                 title = inputData.getString(KEY_TITLE).orEmpty(),
                 format = format
             )
-            val saved = OmniFirestoreRepository(context).createPost(post).getOrThrow()
+            val saved = OmniBackendRepository(context).createPost(post).getOrThrow()
             setProgress(workDataOf(PROGRESS_KEY to 100, STATUS_KEY to "Published to Bbiso feed"))
             Result.success(workDataOf(RESULT_POST_ID to saved, RESULT_DOWNLOAD_URL to upload.secureUrl))
         } catch (e: Exception) {
