@@ -9,7 +9,7 @@ class_name = "BbisoApi"
 
 [[migrations]]
 tag = "v1"
-new_classes = ["BbisoApi"]
+new_sqlite_classes = ["BbisoApi"]
 workers_dev = true
 
 [vars]
