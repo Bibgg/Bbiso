@@ -11,6 +11,10 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.io.IOException
+import java.net.ConnectException
+import java.net.NoRouteToHostException
+import java.net.UnknownHostException
+import javax.net.ssl.SSLHandshakeException
 import java.util.concurrent.TimeUnit
 
 /**
@@ -105,9 +109,15 @@ class BbisoApiClient(context: Context) {
             try {
                 return execute(requestFor(baseUrl))
             } catch (error: HttpFailure) {
-                if (error.status !in 500..599 && error.status != 404) throw error
+                if (error.status != 503 && error.status != 404) throw error
                 lastError = error
-            } catch (error: IOException) {
+            } catch (error: ConnectException) {
+                lastError = error
+            } catch (error: UnknownHostException) {
+                lastError = error
+            } catch (error: NoRouteToHostException) {
+                lastError = error
+            } catch (error: SSLHandshakeException) {
                 lastError = error
             }
         }
