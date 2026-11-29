@@ -6,8 +6,6 @@ import androidx.credentials.exceptions.NoCredentialException
 import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.FirebaseTooManyRequestsException
 import com.google.firebase.auth.FirebaseAuthException
-import com.google.firebase.firestore.FirebaseFirestoreException
-import com.google.firebase.storage.StorageException
 
 /** Converts SDK exceptions into short messages people can act on. */
 object AuthErrorMapper {
@@ -15,23 +13,11 @@ object AuthErrorMapper {
     fun messageFor(error: Throwable?): String = when (error) {
         null -> GENERIC
         is GetCredentialCancellationException -> "Sign-in was cancelled"
-        is NoCredentialException -> "No Google account found on this phone. Add one in Settings or use email."
+        is NoCredentialException -> "No Google account found on this phone. Add a Google account in Settings."
         is GetCredentialException -> googleMessage(error.message)
         is FirebaseNetworkException -> NETWORK
         is FirebaseTooManyRequestsException -> TOO_MANY
         is FirebaseAuthException -> messageForAuthErrorCode(error.errorCode)
-        is FirebaseFirestoreException -> when (error.code) {
-            FirebaseFirestoreException.Code.PERMISSION_DENIED -> "You don't have permission to do that"
-            FirebaseFirestoreException.Code.UNAVAILABLE -> NETWORK
-            FirebaseFirestoreException.Code.ABORTED -> "Something changed at the same time. Please try again."
-            else -> GENERIC
-        }
-        is StorageException -> when (error.errorCode) {
-            StorageException.ERROR_NOT_AUTHORIZED -> "Photo upload was blocked. Sign in again and retry."
-            StorageException.ERROR_RETRY_LIMIT_EXCEEDED -> NETWORK
-            StorageException.ERROR_QUOTA_EXCEEDED -> "Storage is full right now. Try again later."
-            else -> "Couldn't upload the photo. Please try again."
-        }
         is UsernameTakenException -> "That username was just taken. Try another one."
         else -> error.message?.takeIf { it.isNotBlank() && it.length < 120 } ?: GENERIC
     }
