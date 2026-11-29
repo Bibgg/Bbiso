@@ -1,5 +1,6 @@
 package com.example
 
+import com.example.data.firebase.OmniBackendRepository
 import com.example.ui.viewmodel.ProfileViewModel
 import com.example.ui.screens.EditProfileScreen
 import com.example.ui.screens.UserProfileScreen
