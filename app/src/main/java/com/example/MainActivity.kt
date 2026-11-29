@@ -195,7 +195,8 @@ class MainActivity : ComponentActivity() {
                                     onBookmarkClick = { id -> viewModel.onToggleBookmark(id) },
                                     onRepostClick = { id -> viewModel.onRepost(id) },
                                     onPlayToggle = { id -> viewModel.onToggleVideoPlay(id) },
-                                    onMuteToggle = { id -> viewModel.onToggleVideoMute(id) }
+                                    onMuteToggle = { id -> viewModel.onToggleVideoMute(id) },
+                                    onPostViewed = { id -> viewModel.onPostViewed(id) }
                                 )
 
                                 OmniTab.TUBE -> TubeScreen(
@@ -203,7 +204,8 @@ class MainActivity : ComponentActivity() {
                                     onLikeClick = { id -> viewModel.onToggleLike(id) },
                                     onCommentClick = { id -> viewModel.openComments(id) },
                                     onBookmarkClick = { id -> viewModel.onToggleBookmark(id) },
-                                    onControlsVisibilityChanged = { visible -> isTubeControlsVisible = visible }
+                                    onControlsVisibilityChanged = { visible -> isTubeControlsVisible = visible },
+                                    onPostViewed = { id -> viewModel.onPostViewed(id) }
                                 )
 
                                 OmniTab.SNAP -> SnapScreen(
@@ -215,7 +217,8 @@ class MainActivity : ComponentActivity() {
                                     onAddStoryClick = { viewModel.openCreateModal() },
                                     onLikeClick = { id -> viewModel.onToggleLike(id) },
                                     onCommentClick = { id -> viewModel.openComments(id) },
-                                    onBookmarkClick = { id -> viewModel.onToggleBookmark(id) }
+                                    onBookmarkClick = { id -> viewModel.onToggleBookmark(id) },
+                                    onPostViewed = { id -> viewModel.onPostViewed(id) }
                                 )
 
                                 OmniTab.CHATTER -> ChatterScreen(

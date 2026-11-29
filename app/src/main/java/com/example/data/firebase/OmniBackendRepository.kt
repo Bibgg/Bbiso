@@ -18,6 +18,8 @@ import java.util.Date
 import java.text.SimpleDateFormat
 import java.util.Locale
 
+data class UserInteractionSets(val likedPostIds: Set<String>, val bookmarkedPostIds: Set<String>)
+
 data class UserRestoreData(
     val profile: UserProfile?,
     val posts: List<OmniPostDocument>,
@@ -97,6 +99,21 @@ class OmniBackendRepository(private val context: Context) {
 
     private fun JSONArray?.strings(): List<String> =
         if (this == null) emptyList() else (0 until length()).mapNotNull { optString(it).takeIf(String::isNotBlank) }
+
+    private fun parseComment(item: JSONObject): Comment {
+        val handle = item.optString("authorHandle")
+        return Comment(
+            id = item.optString("id", item.optString("_id")),
+            author = User(
+                id = item.optString("authorUid"),
+                username = if (handle.startsWith("@")) handle else "@$handle",
+                displayName = item.optString("authorName", "Bbiso User"),
+                avatarUrl = item.optString("authorAvatarUrl")
+            ),
+            text = item.optString("body"),
+            timestamp = date(item, "createdAt")?.let { SimpleDateFormat("MMM d, h:mm a", Locale.getDefault()).format(it) } ?: "Just now"
+        )
+    }
 
     private suspend fun list(path: String): List<JSONObject> {
         val items = api.publicRequest(path).optJSONArray("items") ?: JSONArray()
@@ -190,36 +207,45 @@ class OmniBackendRepository(private val context: Context) {
         Result.success(Unit)
     } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
 
-    suspend fun getComments(postId: String): List<Comment> = try {
+    suspend fun getComments(postId: String): Result<List<Comment>> = try {
         val items = api.publicRequest("/api/posts/$postId/comments").optJSONArray("items") ?: JSONArray()
-        (0 until items.length()).mapNotNull { index ->
-            items.optJSONObject(index)?.let { item ->
-                val handle = item.optString("authorHandle")
-                Comment(
-                    id = item.optString("id", item.optString("_id")),
-                    author = User(
-                        id = item.optString("authorUid"),
-                        username = if (handle.startsWith("@")) handle else "@$handle",
-                        displayName = item.optString("authorName", "Bbiso User"),
-                        avatarUrl = item.optString("authorAvatarUrl")
-                    ),
-                    text = item.optString("body"),
-                    timestamp = "Just now"
-                )
-            }
-        }
-    } catch (e: CancellationException) { throw e } catch (_: Exception) { emptyList() }
+        Result.success((0 until items.length()).mapNotNull { items.optJSONObject(it)?.let(::parseComment) })
+    } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
 
-    suspend fun createComment(postId: String, parentId: String?, text: String): Result<Unit> = try {
+    suspend fun createComment(postId: String, parentId: String?, text: String): Result<Comment> = try {
         val body = JSONObject().put("body", text).put("parentId", parentId ?: JSONObject.NULL)
-        api.request("/api/posts/$postId/comments", "POST", body)
-        Result.success(Unit)
+        val response = api.request("/api/posts/$postId/comments", "POST", body)
+        val item = response.optJSONObject("item") ?: throw IllegalStateException("Comment response is missing the saved item")
+        Result.success(parseComment(item))
+    } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
+
+    suspend fun recordShare(postId: String): Result<Int> = try {
+        val response = api.request("/api/posts/$postId/share", "POST")
+        Result.success(response.optInt("sharesCount"))
+    } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
+
+    suspend fun markPostViewed(postId: String): Result<Long> = try {
+        val response = api.request("/api/posts/$postId/views", "POST")
+        Result.success(response.optLong("viewsCount"))
     } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
 
     suspend fun markStoryViewed(storyId: String): Result<Unit> = try {
         api.request("/api/stories/$storyId/views", "POST")
         Result.success(Unit)
     } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
+
+    fun observeUserInteractions(isForeground: () -> Boolean = { true }): Flow<UserInteractionSets> = flow {
+        while (true) {
+            if (isForeground()) try {
+                val data = api.request("/api/users/me/interactions")
+                emit(UserInteractionSets(
+                    data.optJSONArray("likedPostIds").strings().toSet(),
+                    data.optJSONArray("bookmarkedPostIds").strings().toSet()
+                ))
+            } catch (e: CancellationException) { throw e } catch (_: Exception) { /* preserve the last known set */ }
+            delay(25_000)
+        }
+    }
 
     fun observeUserLikes(userId: String): Flow<Set<String>> = flow {
         while (true) {
