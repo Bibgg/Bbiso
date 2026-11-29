@@ -1,6 +1,6 @@
 package com.example.data.model
 
-import com.google.firebase.Timestamp
+import java.util.Date
 
 data class UserProfile(
     val uid: String = "",
