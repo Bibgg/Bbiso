@@ -43,7 +43,7 @@ private data class FollowUi(
 /** Someone else's profile, opened from a post, a story or people search. */
 class UserProfileViewModel(application: Application, private val uid: String) : AndroidViewModel(application) {
     private val social = OmniSocialRepository(application)
-    private val firestore = OmniBackendRepository(application)
+    private val backend = OmniBackendRepository(application)
     private val follow = MutableStateFlow(FollowUi())
     private val profileLoaded = MutableStateFlow(false)
 
