@@ -7,12 +7,15 @@ import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.Call
+import okhttp3.EventListener
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.io.IOException
 import java.net.ConnectException
 import java.net.NoRouteToHostException
+import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import javax.net.ssl.SSLHandshakeException
 import java.util.concurrent.TimeUnit
@@ -33,6 +36,14 @@ class BbisoApiClient(context: Context) {
         .connectTimeout(5, TimeUnit.SECONDS)
         .readTimeout(12, TimeUnit.SECONDS)
         .callTimeout(18, TimeUnit.SECONDS)
+        .eventListenerFactory { call ->
+            val state = call.request().tag(AttemptState::class.java)
+            object : EventListener() {
+                override fun requestHeadersStart(call: Call) {
+                    state?.requestStarted = true
+                }
+            }
+        }
         .build()
 
     @Volatile private var apiToken: String? = null
@@ -106,8 +117,12 @@ class BbisoApiClient(context: Context) {
     private fun executeWithFailover(requestFor: (String) -> Request): JSONObject {
         var lastError: IOException? = null
         for (baseUrl in baseUrls) {
+            val state = AttemptState()
+            val request = requestFor(baseUrl).newBuilder()
+                .tag(AttemptState::class.java, state)
+                .build()
             try {
-                return execute(requestFor(baseUrl))
+                return execute(request)
             } catch (error: HttpFailure) {
                 if (error.status != 503 && error.status != 404) throw error
                 lastError = error
@@ -118,6 +133,9 @@ class BbisoApiClient(context: Context) {
             } catch (error: NoRouteToHostException) {
                 lastError = error
             } catch (error: SSLHandshakeException) {
+                lastError = error
+            } catch (error: SocketTimeoutException) {
+                if (state.requestStarted) throw error
                 lastError = error
             }
         }
@@ -134,6 +152,10 @@ class BbisoApiClient(context: Context) {
             }
             return json
         }
+    }
+
+    private class AttemptState {
+        @Volatile var requestStarted: Boolean = false
     }
 
     private class HttpFailure(val status: Int, message: String) : IOException(message)
