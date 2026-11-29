@@ -8,7 +8,8 @@ import com.example.data.model.PostFormat
 import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.util.UUID
 
@@ -37,23 +38,25 @@ class OmniStorageRepository(
     private fun requireUserId(): String = auth.currentUser?.uid
         ?: throw IllegalStateException("Please sign in with Google before uploading")
 
-    suspend fun uploadMediaWithProgress(
+    fun uploadMediaWithProgress(
         fileUri: Uri,
         isVideo: Boolean,
         customFilename: String? = null
-    ): Flow<UploadProgressState> = flow {
-        try {
-            requireUserId()
-            emit(UploadProgressState.Uploading(0, 0L, 0L))
-            val result = CloudinaryUploadRepository(context, auth).upload(
-                uri = fileUri,
-                isVideo = isVideo,
-                purpose = "post",
-                onProgress = { percent -> kotlinx.coroutines.runBlocking { emit(UploadProgressState.Uploading(percent, 0L, 0L)) } }
-            )
-            emit(UploadProgressState.Completed(result.secureUrl, if (isVideo) "video" else "photo", result.publicId))
-        } catch (e: CancellationException) { throw e }
-        catch (e: Exception) { emit(UploadProgressState.Error(e.localizedMessage ?: "Upload failed")) }
+    ): Flow<UploadProgressState> = channelFlow {
+        trySend(UploadProgressState.Uploading(0, 0L, 0L))
+        launch {
+            try {
+                requireUserId()
+                val result = CloudinaryUploadRepository(context, auth).upload(
+                    uri = fileUri,
+                    isVideo = isVideo,
+                    purpose = "post",
+                    onProgress = { percent -> trySend(UploadProgressState.Uploading(percent, 0L, 0L)) }
+                )
+                trySend(UploadProgressState.Completed(result.secureUrl, if (isVideo) "video" else "photo", result.publicId))
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { trySend(UploadProgressState.Error(e.localizedMessage ?: "Upload failed")) }
+        }
     }
 
     suspend fun uploadAvatarSync(imageUri: Uri): Result<String> = try {
