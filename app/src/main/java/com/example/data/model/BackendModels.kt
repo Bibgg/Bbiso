@@ -15,7 +15,7 @@ data class UserProfile(
     val phone_or_email: String = "",
     val private_account: Boolean = false,
     val created_at: Timestamp? = null,
-    @ServerTimestamp val updated_at: Timestamp? = null
+    val updated_at: Timestamp? = null
 ) {
     fun getEffectiveDisplayName(): String = display_name.ifBlank { full_name.ifBlank { username.ifBlank { "Omni Creator" } } }
     fun getEffectivePhoneOrEmail(): String = phone_or_email.ifBlank { phone_number.ifBlank { email } }
@@ -31,26 +31,22 @@ data class UserProfile(
     }
 }
 
-@IgnoreExtraProperties
 data class UsernameReservation(
     val uid: String = "",
     val username: String = "",
-    @ServerTimestamp val created_at: Timestamp? = null
+    val created_at: Timestamp? = null
 )
 
-@IgnoreExtraProperties
 data class UserLikeDocument(
     val postId: String = "",
-    @ServerTimestamp val likedAt: Timestamp? = null
+    val likedAt: Timestamp? = null
 )
 
-@IgnoreExtraProperties
 data class UserBookmarkDocument(
-    @DocumentId val postId: String = "",
-    @ServerTimestamp val bookmarkedAt: Timestamp? = null
+    val postId: String = "",
+    val bookmarkedAt: Timestamp? = null
 )
 
-@IgnoreExtraProperties
 data class OmniPostDocument(
     val postId: String = "",
     val uid: String = "",
@@ -70,8 +66,8 @@ data class OmniPostDocument(
     val likesCount: Long = 0L,
     val commentsCount: Long = 0L,
     val sharesCount: Long = 0L,
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
+    val createdAt: Timestamp? = null,
+    val updatedAt: Timestamp? = null
 ) {
     fun toFeedPost(currentUserId: String? = null, likedPostIds: Set<String> = emptySet()): FeedPost {
         val parsedFormat = when (format.uppercase()) {
@@ -104,7 +100,6 @@ data class OmniPostDocument(
     }
 }
 
-@IgnoreExtraProperties
 data class OmniStoryDocument(
     val storyId: String = "",
     val uid: String = "",
@@ -117,7 +112,7 @@ data class OmniStoryDocument(
     val cloudinaryPublicId: String = "",
     val caption: String = "",
     val durationSeconds: Double? = null,
-    @ServerTimestamp val createdAt: Timestamp? = null,
+    val createdAt: Timestamp? = null,
     val expiresAt: Timestamp? = null
 ) {
     fun toStoryItem(): StoryItem {
@@ -145,20 +140,18 @@ data class OmniStoryDocument(
     }
 }
 
-@IgnoreExtraProperties
 data class OmniChatDocument(
-    @DocumentId val chatId: String = "",
+    val chatId: String = "",
     val participants: List<String> = emptyList(),
     val lastMessage: String = "",
-    @ServerTimestamp val updatedAt: Timestamp? = null
+    val updatedAt: Timestamp? = null
 )
 
-@IgnoreExtraProperties
 data class OmniChatMessageDocument(
-    @DocumentId val messageId: String = "",
+    val messageId: String = "",
     val chatId: String = "",
     val senderUid: String = "",
     val text: String = "",
     val mediaUrl: String = "",
-    @ServerTimestamp val createdAt: Timestamp? = null
+    val createdAt: Timestamp? = null
 )
