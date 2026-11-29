@@ -8,7 +8,7 @@ import com.example.data.model.OmniStoryDocument
 import com.example.data.model.UserProfile
 import com.example.data.model.Comment
 import com.example.data.model.User
-import com.google.firebase.Timestamp
+import java.util.Date
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -41,7 +41,7 @@ class OmniBackendRepository(private val context: Context) {
         } catch (_: Exception) {
             try { SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssX", Locale.US).parse(raw) } catch (_: Exception) { null }
         }
-        return parsed?.let { Timestamp(it) }
+        return parsed?.let { it }
     }
 
     private fun profile(json: JSONObject): UserProfile = UserProfile(
