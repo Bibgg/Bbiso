@@ -12,7 +12,7 @@ let runtimeEnv = { CORS_ORIGIN: "*" };
 const app = express();
 const firebaseAuth = (req, res, next) => requireFirebaseAuth(runtimeEnv.FIREBASE_PROJECT_ID)(req, res, next);
 app.disable("x-powered-by");
-// Render terminates TLS and forwards requests through one trusted proxy hop.
+// Cloudflare terminates TLS and forwards requests through the Worker HTTP bridge.
 app.set("trust proxy", 1);
 app.use(helmet());
 app.use((req, res, next) => cors({ origin: runtimeEnv.CORS_ORIGIN ? runtimeEnv.CORS_ORIGIN.split(",") : true })(req, res, next));
