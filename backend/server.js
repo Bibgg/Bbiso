@@ -65,6 +65,45 @@ const mediaPostSchema = new mongoose.Schema({
   createdAt: { type: Date, default: Date.now, index: true }
 });
 const MediaPost = mongoose.model("MediaPost", mediaPostSchema);
+const postSchema = new mongoose.Schema({
+  authorId: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true, index: true },
+  authorUid: { type: String, required: true, index: true },
+  authorName: { type: String, required: true, maxlength: 60 },
+  authorHandle: { type: String, required: true, maxlength: 32 },
+  authorAvatarUrl: { type: String, default: "" },
+  mediaUrl: { type: String, default: "" },
+  mediaType: { type: String, enum: ["video","photo","none"], default: "none" },
+  thumbnailUrl: { type: String, default: "" },
+  cloudinaryPublicId: { type: String, default: "" },
+  mediaBytes: { type: Number, default: 0, min: 0 },
+  durationSeconds: { type: Number, default: null, min: 0 },
+  tags: [{ type: String, maxlength: 30 }],
+  caption: { type: String, default: "", maxlength: 2000 },
+  title: { type: String, default: "", maxlength: 180 },
+  format: { type: String, enum: ["TUBE","SNAP","CHATTER","FORUM"], default: "SNAP", index: true },
+  likesCount: { type: Number, default: 0, min: 0 },
+  commentsCount: { type: Number, default: 0, min: 0 },
+  createdAt: { type: Date, default: Date.now, index: true }
+});
+const Post = mongoose.model("Post", postSchema);
+
+const storySchema = new mongoose.Schema({
+  authorId: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true, index: true },
+  authorUid: { type: String, required: true, index: true },
+  authorName: { type: String, required: true, maxlength: 60 },
+  authorHandle: { type: String, required: true, maxlength: 32 },
+  authorAvatarUrl: { type: String, default: "" },
+  mediaUrl: { type: String, required: true },
+  mediaType: { type: String, enum: ["video","photo"], required: true },
+  thumbnailUrl: { type: String, default: "" },
+  cloudinaryPublicId: { type: String, default: "" },
+  caption: { type: String, default: "", maxlength: 500 },
+  durationSeconds: { type: Number, default: null, min: 0 },
+  createdAt: { type: Date, default: Date.now, index: true },
+  expiresAt: { type: Date, required: true, index: true }
+});
+const Story = mongoose.model("Story", storySchema);
+
 
 function signToken(user) {
   return jwt.sign({ sub: user._id.toString(), email: user.email }, process.env.JWT_SECRET, { expiresIn: "7d", issuer: "bbiso-api", audience: "bbiso-android" });
@@ -157,6 +196,114 @@ app.post("/api/auth/login", async (req, res, next) => {
   } catch (e) { next(e); }
 });
 app.get("/api/auth/me", requireAuth, (req, res) => res.json({ user: { id: req.user.id, name: req.user.name, email: req.user.email, handle: req.user.handle, avatarUrl: req.user.avatarUrl } }));
+
+
+app.get("/api/users/handle-availability", requireAuth, async (req, res, next) => {
+  try {
+    const handle = String(req.query.handle || "").trim().toLowerCase().replace(/^@/, "");
+    if (!/^[a-z0-9_]{3,24}$/.test(handle)) return res.status(400).json({ available: false, error: "Username must be 3-24 letters, numbers or underscores" });
+    const owner = await User.findOne({ handle }).select("_id");
+    return res.json({ handle, available: !owner || owner.id === req.user.id });
+  } catch (e) { next(e); }
+});
+app.get("/api/users/search", requireAuth, async (req, res, next) => {
+  try {
+    const q = String(req.query.q || "").trim().toLowerCase().replace(/^@/, "").slice(0, 24);
+    if (q.length < 1) return res.json({ items: [] });
+    const limit = Math.max(1, Math.min(30, Number(req.query.limit) || 20));
+    const users = await User.find({ $or: [{ handle: new RegExp("^" + q.replace(/[.*+?^${}()|[\]\\]/g, "\\app.get("/api/forum", async (req, res, next) => {")) }, { name: new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, "\\app.get("/api/forum", async (req, res, next) => {"), "i") }] })
+      .select("name email handle avatarUrl bio privateAccount").limit(limit).lean();
+    return res.json({ items: users.map(u => ({ id: u._id.toString(), uid: u.firebaseUid || "", name: u.name, email: u.email, username: u.handle, avatarUrl: u.avatarUrl, bio: u.bio, privateAccount: u.privateAccount })) });
+  } catch (e) { next(e); }
+});
+app.get("/api/users/me", requireAuth, (req, res) => res.json({ user: {
+  id: req.user.id, uid: req.user.firebaseUid || "", name: req.user.name, email: req.user.email,
+  handle: req.user.handle, avatarUrl: req.user.avatarUrl, bio: req.user.bio, dob: req.user.dob,
+  phoneNumber: req.user.phoneNumber, privateAccount: req.user.privateAccount
+} }));
+app.patch("/api/users/me", requireAuth, async (req, res, next) => {
+  try {
+    const schema = z.object({
+      name: z.string().trim().min(2).max(60).optional(),
+      bio: z.string().trim().max(500).optional(),
+      avatarUrl: z.string().url().max(2048).refine(v => v.startsWith("https://")).or(z.literal("")).optional(),
+      dob: z.string().max(32).optional(),
+      phoneNumber: z.string().max(32).optional(),
+      privateAccount: z.boolean().optional()
+    }).strict();
+    const parsed = schema.safeParse(req.body || {});
+    if (!parsed.success) return res.status(400).json({ error: "Invalid profile update" });
+    Object.assign(req.user, parsed.data, { updatedAt: new Date() });
+    await req.user.save();
+    return res.json({ user: {
+      id: req.user.id, uid: req.user.firebaseUid || "", name: req.user.name, email: req.user.email,
+      handle: req.user.handle, avatarUrl: req.user.avatarUrl, bio: req.user.bio, dob: req.user.dob,
+      phoneNumber: req.user.phoneNumber, privateAccount: req.user.privateAccount
+    } });
+  } catch (e) { next(e); }
+});
+
+app.get("/api/posts", async (req, res, next) => {
+  try {
+    const filter = {};
+    if (["TUBE","SNAP","CHATTER","FORUM"].includes(String(req.query.format || "").toUpperCase())) filter.format = String(req.query.format).toUpperCase();
+    if (req.query.uid) filter.authorUid = String(req.query.uid).slice(0, 128);
+    const items = await Post.find(filter).sort({ createdAt: -1 }).limit(60).lean();
+    return res.json({ items: items.map(p => ({ ...p, id: p._id.toString(), postId: p._id.toString(), uid: p.authorUid })) });
+  } catch (e) { next(e); }
+});
+app.post("/api/posts", requireAuth, async (req, res, next) => {
+  try {
+    const schema = z.object({
+      mediaUrl: z.string().url().max(2048).refine(v => v.startsWith("https://")).optional().default(""),
+      mediaType: z.enum(["video","photo","none"]).default("none"),
+      thumbnailUrl: z.string().max(2048).optional().default(""),
+      cloudinaryPublicId: z.string().max(240).optional().default(""),
+      mediaBytes: z.number().int().nonnegative().optional().default(0),
+      durationSeconds: z.number().nonnegative().nullable().optional(),
+      caption: z.string().max(2000).optional().default(""),
+      title: z.string().max(180).optional().default(""),
+      format: z.enum(["TUBE","SNAP","CHATTER","FORUM"]).default("SNAP"),
+      tags: z.array(z.string().trim().min(1).max(30)).max(10).default([])
+    }).strict();
+    const parsed = schema.safeParse(req.body || {});
+    if (!parsed.success) return res.status(400).json({ error: "Invalid post data" });
+    if (parsed.data.mediaType !== "none" && !parsed.data.mediaUrl) return res.status(400).json({ error: "Media URL is required" });
+    const item = await Post.create({
+      ...parsed.data, authorId: req.user._id, authorUid: req.user.firebaseUid || req.user.id,
+      authorName: req.user.name, authorHandle: req.user.handle, authorAvatarUrl: req.user.avatarUrl
+    });
+    return res.status(201).json({ item: { ...item.toObject(), id: item.id, postId: item.id, uid: item.authorUid } });
+  } catch (e) { next(e); }
+});
+app.get("/api/stories", async (_req, res, next) => {
+  try {
+    const items = await Story.find({ expiresAt: { $gt: new Date() } }).sort({ createdAt: -1 }).limit(100).lean();
+    return res.json({ items: items.map(s => ({ ...s, id: s._id.toString(), storyId: s._id.toString(), uid: s.authorUid })) });
+  } catch (e) { next(e); }
+});
+app.post("/api/stories", requireAuth, async (req, res, next) => {
+  try {
+    const schema = z.object({
+      mediaUrl: z.string().url().max(2048).refine(v => v.startsWith("https://")),
+      mediaType: z.enum(["video","photo"]),
+      thumbnailUrl: z.string().max(2048).optional().default(""),
+      cloudinaryPublicId: z.string().max(240).optional().default(""),
+      caption: z.string().max(500).optional().default(""),
+      durationSeconds: z.number().nonnegative().nullable().optional(),
+      expiresAt: z.number().int().positive()
+    }).strict();
+    const parsed = schema.safeParse(req.body || {});
+    if (!parsed.success) return res.status(400).json({ error: "Invalid story data" });
+    const expiresAt = new Date(parsed.data.expiresAt * 1000);
+    if (expiresAt <= new Date() || expiresAt > new Date(Date.now() + 25 * 60 * 60 * 1000)) return res.status(400).json({ error: "Story expiry must be within the next 25 hours" });
+    const item = await Story.create({
+      ...parsed.data, expiresAt, authorId: req.user._id, authorUid: req.user.firebaseUid || req.user.id,
+      authorName: req.user.name, authorHandle: req.user.handle, authorAvatarUrl: req.user.avatarUrl
+    });
+    return res.status(201).json({ item: { ...item.toObject(), id: item.id, storyId: item.id, uid: item.authorUid } });
+  } catch (e) { next(e); }
+});
 
 app.get("/api/forum", async (req, res, next) => {
   try {
