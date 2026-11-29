@@ -64,8 +64,29 @@ jobs:
             exit 1
           fi
 
-      - name: Run Android unit tests
-        run: gradle --no-daemon --stacktrace :app:testDebugUnitTest
+      - name: Run Android unit tests (retry transient Maven rate limits)
+        shell: bash
+        run: |
+          set +e
+          for attempt in 1 2 3; do
+            echo "Android unit-test attempt $attempt/3"
+            gradle --no-daemon --stacktrace :app:testDebugUnitTest 2>&1 | tee gradle-unit-tests.log
+            status=${PIPESTATUS[0]}
+            if [ "$status" -eq 0 ]; then
+              exit 0
+            fi
+
+            if grep -Eiq 'HTTP 429|status code 429|Too Many Requests|Could not GET .*maven|Could not download .* from .*maven' gradle-unit-tests.log && [ "$attempt" -lt 3 ]; then
+              delay=$((attempt * 30))
+              echo "::warning::Maven repository rate limit/network download failure. Retrying in ${delay}s."
+              sleep "$delay"
+              continue
+            fi
+
+            echo "::error::Android unit tests failed for a reason other than a retryable Maven rate limit, or retries were exhausted."
+            exit "$status"
+          done
+          exit 1
 
       - name: Build Android debug APK
         run: gradle --no-daemon --stacktrace :app:assembleDebug
