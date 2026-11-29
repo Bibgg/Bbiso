@@ -1,12 +1,15 @@
-# Bbiso API — Cloudflare primary, Render backup
+# Bbiso API — Cloudflare only
 
-The Cloudflare Worker is the intended primary API. The existing Render Express API remains the backup. Both APIs must use the **same MongoDB Atlas cluster/database** and the **same JWT signing secret** so a session or write is not split between different data stores.
+Cloudflare Workers is the only active backend for Bbiso. Android application data and API requests are sent only to:
 
-## What runs on Cloudflare
+`https://bbiso-api.bibekgc07.workers.dev`
 
-The Worker forwards application requests to a single Durable Object, which runs the existing Bbiso Express API inside Cloudflare's Node.js HTTP compatibility runtime. This ports the existing backend routes rather than replacing them with a partial API.
+There is no secondary API endpoint in the Android request path. MongoDB Atlas database `bbiso` is the single source of truth. Cloudinary stores uploaded media. Firebase remains the Google identity provider.
 
-The existing API includes:
+## API capabilities hosted on Cloudflare
+
+The Worker runs the existing Express API inside a Durable Object using Cloudflare's Node.js HTTP compatibility layer. The full route set includes:
+
 - Google/Firebase identity exchange: `POST /api/auth/google`
 - User profiles, search, handle availability, follow graph and account deletion
 - Posts, feed, likes, bookmarks and comments
@@ -16,58 +19,57 @@ The existing API includes:
 - Cloudinary upload-signature endpoint
 - `GET /health`
 
-The source of truth remains MongoDB Atlas database `bbiso`. Cloudinary continues to store media files. Firebase remains the Google identity provider only.
+The API uses Mongoose 9 and the MongoDB Node.js driver compatibility supported by Cloudflare Workers. A Durable Object keeps the MongoDB connection warm between requests. Hyperdrive is not used because it does not support MongoDB.
 
-## Required Cloudflare secrets
+## Required Cloudflare Worker secrets
 
-Open **Workers & Pages → bbiso-api → Settings → Variables and Secrets** and add these as **Secrets**, never as plain text:
+Open **Workers & Pages → bbiso-api → Settings → Variables and Secrets** and add these as **Secrets**:
 
 | Secret | Required value |
 |---|---|
-| `MONGODB_URI` | The same MongoDB Atlas connection URI used by Render's `MONGO_URI`, targeting database `bbiso` |
-| `JWT_SECRET` | The same strong JWT signing secret used by Render; at least 32 characters |
+| `MONGODB_URI` | MongoDB Atlas connection URI for database `bbiso` |
+| `JWT_SECRET` | Strong random secret, at least 32 characters |
 | `CLOUDINARY_API_KEY` | Existing Cloudinary API key |
 | `CLOUDINARY_API_SECRET` | Existing Cloudinary API secret |
 
 Keep these non-secret variables configured:
+
 - `FIREBASE_PROJECT_ID=bbiso-99158`
 - `CLOUDINARY_CLOUD_NAME=rgsshthg`
 - `CORS_ORIGIN=*`
 
-Do not paste secrets into GitHub files, Android source, APKs, or chat. Do not generate a different JWT secret for each server. If the JWT secrets differ, a session created by one server may not authenticate on the other.
+Never commit secrets to GitHub, Android source, APKs, or chat. Firebase Google sign-in and its existing SHA fingerprints are separate and must not be changed for this migration.
 
 ## MongoDB Atlas network access
 
-Cloudflare Workers connect to MongoDB over the native MongoDB TCP/TLS driver. Cloudflare documents that Hyperdrive does not support MongoDB; the API uses the Durable Object to retain the MongoDB client. Atlas network access must allow Cloudflare Worker outbound connections. Use the narrowest Atlas network rule that supports Cloudflare's Worker egress; do not expose the database with a public unauthenticated user. Use a dedicated database user with only the permissions required for the `bbiso` database.
+Cloudflare Workers connects to Atlas using MongoDB's native TCP/TLS protocol from Cloudflare Worker egress. Cloudflare documents that these outbound IPs are not part of its published fixed IP ranges. Atlas must allow the Worker connection.
+
+Before enabling a broad Atlas network rule such as `0.0.0.0/0`, confirm that choice explicitly. If it is used, protect access with a dedicated database user scoped only to read/write the `bbiso` database and a strong, unique password. Do not expose database credentials in application code.
 
 ## Runtime architecture
 
 - Worker entry: `src/cloudflare-entry.js`
 - Durable Object API: `BbisoApi`
-- Existing Express routes: `src/backend-app.cjs`
-- Firebase verifier: `src/backend-firebase-auth.cjs`
-- Cloudinary signer: `src/backend-cloudinary-upload.cjs`
+- Express application and routes: `src/backend-app.cjs`
+- Firebase ID token verifier: `src/backend-firebase-auth.cjs`
+- Cloudinary signature generator: `src/backend-cloudinary-upload.cjs`
 - Durable Object binding: `BBISO_API`
 
-The Durable Object connects to MongoDB with Mongoose and runs the API routes. Requests are not sent to Render from Cloudflare; Cloudflare is independently capable of serving the API when its secrets and database access are configured.
+The Worker checks that `MONGODB_URI` and `JWT_SECRET` are configured before forwarding requests. Database failures return HTTP 503. Cloudinary secrets are required for upload-ticket creation.
 
-## Android failover
+## Android routing
 
-Android uses:
-1. Cloudflare Worker as the primary API.
-2. Render API as the backup.
+Both the app's general API client and the Cloudinary upload-signature client use the Cloudflare Worker URL only. Media bytes are uploaded directly from the phone to Cloudinary using a short-lived signed ticket. After upload, the app saves the post metadata through the Cloudflare API into MongoDB Atlas.
 
-It retries the backup only on clear connection-establishment failures, HTTP 503 (database unavailable), or 404 (route not present). It does not retry ambiguous write failures or ordinary 4xx validation/authentication errors, avoiding duplicate posts/messages and hiding real user errors.
+If Cloudflare or Atlas is unavailable, the app reports the API error; it does not send the request to another backend. This avoids splitting user data across services.
 
-For seamless token failover, keep the same `JWT_SECRET` on both services. For seamless data failover, keep the same MongoDB URI/database on both services.
-
-## Build and validate
+## Validate and deploy
 
 ```bash
 cd worker
 npm install
 npm test
-npx wrangler deploy --dry-run
+npx wrangler@4 deploy --dry-run
 ```
 
-Deploy only after the four secrets above and Atlas network access have been configured. Never delete the Render service or its environment/database as part of this migration.
+Deploy only after all four Worker secrets are configured and Atlas network access is ready. After deployment, verify `GET /health` reports `ok: true`, `database: connected`, then test Google login, profile read/write, a small video upload, post creation, feed retrieval and playback.
