@@ -66,6 +66,7 @@ data class OmniPostDocument(
     val likesCount: Long = 0L,
     val commentsCount: Long = 0L,
     val sharesCount: Long = 0L,
+    val viewsCount: Long = 0L,
     val createdAt: Date? = null,
     val updatedAt: Date? = null
 ) {
@@ -94,6 +95,8 @@ data class OmniPostDocument(
             likeCount = likesCount.toInt(),
             commentCount = commentsCount.toInt(),
             repostCount = sharesCount.toInt(),
+            shareCount = sharesCount.toInt(),
+            viewCount = viewsCount,
             isLiked = likedPostIds.contains(postId),
             createdAt = "Just now"
         )

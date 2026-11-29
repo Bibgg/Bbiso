@@ -138,6 +138,8 @@ const postSchema = new mongoose.Schema({
   format: { type: String, enum: ["TUBE","SNAP","CHATTER","FORUM"], default: "SNAP", index: true },
   likesCount: { type: Number, default: 0, min: 0 },
   commentsCount: { type: Number, default: 0, min: 0 },
+  sharesCount: { type: Number, default: 0, min: 0 },
+  viewsCount: { type: Number, default: 0, min: 0 },
   createdAt: { type: Date, default: Date.now, index: true }
 });
 const Post = mongoose.model("Post", postSchema);
@@ -195,6 +197,14 @@ const storyViewSchema = new mongoose.Schema({
 });
 storyViewSchema.index({ storyId: 1, userId: 1 }, { unique: true });
 const StoryView = mongoose.model("StoryView", storyViewSchema);
+
+const postViewSchema = new mongoose.Schema({
+  postId: { type: mongoose.Schema.Types.ObjectId, ref: "Post", required: true },
+  userId: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
+  createdAt: { type: Date, default: Date.now }
+});
+postViewSchema.index({ postId: 1, userId: 1 }, { unique: true });
+const PostView = mongoose.model("PostView", postViewSchema);
 
 const chatSchema = new mongoose.Schema({
   participants: [{ type: mongoose.Schema.Types.ObjectId, ref: "User", required: true }],
@@ -469,7 +479,7 @@ app.delete("/api/posts/:id/like", requireAuth, async (req, res, next) => {
   try {
     const removed = await Like.findOneAndDelete({ userId: req.user._id, postId: req.params.id });
     if (removed) await Post.updateOne({ _id: req.params.id, likesCount: { $gt: 0 } }, { $inc: { likesCount: -1 } });
-    return res.json({ liked: false });
+    return res.json({ liked: false, likesCount: await Like.countDocuments({ postId: req.params.id }) });
   } catch (e) { next(e); }
 });
 app.post("/api/posts/:id/bookmark", requireAuth, async (req, res, next) => {
@@ -499,7 +509,29 @@ app.post("/api/posts/:id/comments", requireAuth, async (req, res, next) => {
     if (!post) return res.status(404).json({ error: "Post not found" });
     const comment = await Comment.create({ postId: post._id, authorId: req.user._id, authorUid: req.user.firebaseUid || req.user.id, authorName: req.user.name, authorHandle: req.user.handle, authorAvatarUrl: req.user.avatarUrl, parentId: req.body.parentId || null, body });
     await Post.updateOne({ _id: post._id }, { $inc: { commentsCount: 1 } });
-    return res.status(201).json({ item: { ...comment.toObject(), id: comment.id } });
+    const updatedPost = await Post.findById(post._id).select("commentsCount").lean();
+    return res.status(201).json({ item: { ...comment.toObject(), id: comment.id }, commentsCount: updatedPost?.commentsCount ?? post.commentsCount + 1 });
+  } catch (e) { next(e); }
+});
+app.post("/api/posts/:id/share", requireAuth, async (req, res, next) => {
+  try {
+    const post = await Post.findByIdAndUpdate(req.params.id, { $inc: { sharesCount: 1 } }, { new: true }).select("sharesCount").lean();
+    if (!post) return res.status(404).json({ error: "Post not found" });
+    return res.json({ sharesCount: post.sharesCount });
+  } catch (e) { next(e); }
+});
+app.post("/api/posts/:id/views", requireAuth, async (req, res, next) => {
+  try {
+    const post = await Post.findById(req.params.id).select("_id").lean();
+    if (!post) return res.status(404).json({ error: "Post not found" });
+    const result = await PostView.updateOne(
+      { postId: post._id, userId: req.user._id },
+      { $setOnInsert: { postId: post._id, userId: req.user._id } },
+      { upsert: true }
+    );
+    if (result.upsertedCount) await Post.updateOne({ _id: post._id }, { $inc: { viewsCount: 1 } });
+    const updated = await Post.findById(post._id).select("viewsCount").lean();
+    return res.json({ viewed: true, viewsCount: updated?.viewsCount ?? 0 });
   } catch (e) { next(e); }
 });
 app.post("/api/stories/:id/views", requireAuth, async (req, res, next) => {
