@@ -21,15 +21,13 @@ import javax.net.ssl.SSLHandshakeException
 import java.util.concurrent.TimeUnit
 
 /**
- * Cloudflare-first transport for all Bbiso application data.
- * Render is retained as an automatic backup. Both APIs must use the same
- * MongoDB Atlas database and JWT signing secret for seamless failover.
+ * Cloudflare-only transport for all Bbiso application data.
+ * Every authenticated and public API request goes directly to the Cloudflare Worker.
  */
 class BbisoApiClient(context: Context) {
     private val auth = FirebaseAuth.getInstance()
     private val baseUrls = listOf(
-        com.example.BuildConfig.API_PRIMARY_BASE_URL,
-        com.example.BuildConfig.API_BACKUP_BASE_URL
+        com.example.BuildConfig.API_PRIMARY_BASE_URL
     ).map { it.trimEnd('/') }.distinct()
 
     private val client = OkHttpClient.Builder()
@@ -109,10 +107,8 @@ class BbisoApiClient(context: Context) {
     fun clearSession() { apiToken = null }
 
     /**
-     * Fail over only on transport failures, 5xx, or a missing route (404).
-     * Auth/validation errors (4xx) are returned immediately and never hidden.
-     * Requests are not retried after an HTTP response that may represent a
-     * completed write, except for 404 which means the route is absent.
+     * Cloudflare-only request transport. No request is redirected to Render.
+     * Network and server errors are returned clearly to the caller.
      */
     private fun executeWithFailover(requestFor: (String) -> Request): JSONObject {
         var lastError: IOException? = null
