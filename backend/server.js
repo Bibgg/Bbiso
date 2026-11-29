@@ -343,6 +343,8 @@ app.get("/api/users/me/interactions", requireAuth, async (req, res, next) => {
 app.delete("/api/users/me", requireAuth, async (req, res, next) => {
   try {
     const uid = req.user.firebaseUid || req.user.id;
+    const ownedChats = await Chat.find({ participants: req.user._id }).select("_id").lean();
+    const chatIds = ownedChats.map(chat => chat._id);
     await Promise.all([
       Post.deleteMany({ authorId: req.user._id }),
       Story.deleteMany({ authorId: req.user._id }),
@@ -352,7 +354,9 @@ app.delete("/api/users/me", requireAuth, async (req, res, next) => {
       Like.deleteMany({ userId: req.user._id }),
       Bookmark.deleteMany({ userId: req.user._id }),
       Comment.deleteMany({ authorId: req.user._id }),
-      StoryView.deleteMany({ userId: req.user._id })
+      StoryView.deleteMany({ userId: req.user._id }),
+      Message.deleteMany({ chatId: { $in: chatIds } }),
+      Chat.deleteMany({ participants: req.user._id })
     ]);
     await User.deleteOne({ _id: req.user._id });
     return res.json({ deleted: true, uid });
