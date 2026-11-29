@@ -124,7 +124,8 @@ class BbisoApiClient(context: Context) {
             try {
                 return execute(request)
             } catch (error: HttpFailure) {
-                if (error.status != 503 && error.status != 404) throw error
+                val safeReadFailure = request.method == "GET" && error.status in 500..599
+                if (error.status != 503 && error.status != 404 && !safeReadFailure) throw error
                 lastError = error
             } catch (error: ConnectException) {
                 lastError = error
