@@ -14,7 +14,7 @@ import androidx.work.workDataOf
 import com.google.firebase.auth.FirebaseAuth
 import java.util.UUID
 
-/** Background uploads use Cloudinary; post records are written to MongoDB through Render. */
+/** Background uploads use Cloudinary; post records are written to MongoDB through the Cloudflare API. */
 class MediaUploadWorker(
     private val context: Context,
     workerParams: WorkerParameters
