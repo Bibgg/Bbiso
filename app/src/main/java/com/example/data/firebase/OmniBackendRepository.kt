@@ -77,6 +77,8 @@ class OmniBackendRepository(private val context: Context) {
         format = json.optString("format", "SNAP"),
         likesCount = json.optLong("likesCount"),
         commentsCount = json.optLong("commentsCount"),
+        sharesCount = json.optLong("sharesCount"),
+        viewsCount = json.optLong("viewsCount"),
         createdAt = date(json, "createdAt"),
         updatedAt = date(json, "updatedAt")
     )
@@ -154,9 +156,9 @@ class OmniBackendRepository(private val context: Context) {
 
     fun observeStories(isForeground: () -> Boolean = { true }): Flow<List<OmniStoryDocument>> = flow {
         while (true) {
-            try { emit(list("/api/stories").map(::story).filter { (it.expiresAt?.time ?: 0L) > System.currentTimeMillis() }) }
-            catch (e: CancellationException) { throw e } catch (_: Exception) { emit(emptyList()) }
-            delay(20_000)
+            if (isForeground()) try { emit(list("/api/stories").map(::story).filter { (it.expiresAt?.time ?: 0L) > System.currentTimeMillis() }) }
+            catch (e: CancellationException) { throw e } catch (_: Exception) { /* keep last stories */ }
+            delay(25_000)
         }
     }
 
