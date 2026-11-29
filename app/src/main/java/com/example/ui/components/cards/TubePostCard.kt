@@ -84,7 +84,8 @@ fun TubePostCard(
     onPlayToggle: () -> Unit,
     onMuteToggle: () -> Unit,
     modifier: Modifier = Modifier,
-    onAuthorClick: () -> Unit = {}
+    onAuthorClick: () -> Unit = {},
+    onPlaybackStarted: () -> Unit = {}
 ) {
     var isExpanded by remember { mutableStateOf(false) }
     var isSubscribed by remember { mutableStateOf(false) }
@@ -187,6 +188,7 @@ fun TubePostCard(
                     isMuted = post.isMuted,
                     onTogglePlay = onPlayToggle,
                     onToggleMute = onMuteToggle,
+                    onPlaybackStarted = onPlaybackStarted,
                     modifier = Modifier.fillMaxSize()
                 )
 

@@ -109,7 +109,9 @@ fun HomeScreen(
 
         // Interleaved Cards
         items(filteredPosts, key = { it.id }) { post ->
-            LaunchedEffect(post.id) { onPostViewed(post.id) }
+            if (post.format != PostFormat.TUBE) {
+                LaunchedEffect(post.id) { onPostViewed(post.id) }
+            }
             when (post.format) {
                 PostFormat.TUBE -> TubePostCard(
                     post = post,
@@ -117,7 +119,8 @@ fun HomeScreen(
                     onCommentClick = { onCommentClick(post.id) },
                     onBookmarkClick = { onBookmarkClick(post.id) },                    onAuthorClick = { onAuthorClick(post.author.id) },
                     onPlayToggle = { onPlayToggle(post.id) },
-                    onMuteToggle = { onMuteToggle(post.id) }
+                    onMuteToggle = { onMuteToggle(post.id) },
+                    onPlaybackStarted = { onPostViewed(post.id) }
                 )
                 PostFormat.SNAP -> SnapPostCard(
                     post = post,
