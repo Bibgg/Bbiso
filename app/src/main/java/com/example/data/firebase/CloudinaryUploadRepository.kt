@@ -35,14 +35,13 @@ data class CloudinaryUploadResult(
 )
 
 /**
- * Requests a UID-scoped upload signature from Bbiso API, then sends the media
- * bytes directly from the Android device to Cloudinary. The API secret is
- * never present in this class or in the APK.
+ * Requests a UID-scoped upload signature from the Cloudflare API, then sends
+ * media bytes directly from the Android device to Cloudinary. The API secret
+ * is never present in this class or in the APK.
  */
 class CloudinaryUploadRepository(
     private val context: Context,
     private val auth: FirebaseAuth = FirebaseAuth.getInstance(),
-    private val apiBaseUrl: String = com.example.BuildConfig.API_BASE_URL,
     private val workerBaseUrl: String = com.example.BuildConfig.CLOUDFLARE_UPLOAD_WORKER_URL
 ) {
     private val client = OkHttpClient.Builder()
@@ -154,36 +153,15 @@ class CloudinaryUploadRepository(
         )
     }
 
-    /**
-     * Ask Cloudflare first. Only a connection/network failure or HTTP 5xx
-     * falls back to Render; HTTP 4xx is returned directly so auth/validation
-     * errors are not hidden by the backup service.
-     */
+    /** Cloudflare is the only signature service; there is no Render fallback. */
     private suspend fun requestUploadTicket(ticketJson: JSONObject, idToken: String): JSONObject {
         val body = RequestBody.create("application/json".toMediaTypeOrNull(), ticketJson.toString())
-        fun request(baseUrl: String): Request = Request.Builder()
-            .url("${baseUrl.trimEnd('/')}/api/media/upload-signature")
+        val request = Request.Builder()
+            .url("${workerBaseUrl.trimEnd('/')}/api/media/upload-signature")
             .header("Authorization", "Bearer $idToken")
             .post(body)
             .build()
-
-        try {
-            return executeJsonSuspend(
-                request(workerBaseUrl),
-                "Could not prepare secure media upload"
-            )
-        } catch (error: NetworkIOException) {
-            return executeJsonSuspend(
-                request(apiBaseUrl),
-                "Could not prepare secure media upload"
-            )
-        } catch (error: HttpStatusIOException) {
-            if (error.statusCode !in 500..599 && error.statusCode != 404) throw error
-            return executeJsonSuspend(
-                request(apiBaseUrl),
-                "Could not prepare secure media upload"
-            )
-        }
+        return executeJsonSuspend(request, "Could not prepare secure media upload")
     }
 
     private suspend fun executeJsonSuspend(request: Request, fallbackMessage: String): JSONObject =
