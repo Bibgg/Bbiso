@@ -9,6 +9,7 @@ import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 
 sealed interface UploadProgressState {
@@ -94,7 +95,7 @@ class OmniStorageRepository(
                 bytes = uploaded.bytes
                 duration = uploaded.durationSeconds
             }
-            emit(MediaPipelineResult.SavingToFirestore)
+            emit(MediaPipelineResult.SavingToBackend)
             val post = OmniPostDocument(
                 uid = uid,
                 authorName = authorName,
@@ -134,7 +135,7 @@ class OmniStorageRepository(
                 onProgress = { percent -> Log.d("BbisoUpload", "Story upload $percent%") }
             )
             val expiry = uploaded.expiresAt ?: throw IllegalStateException("Cloudinary did not return story expiry")
-            emit(MediaPipelineResult.SavingToFirestore)
+            emit(MediaPipelineResult.SavingToBackend)
             val story = com.example.data.model.OmniStoryDocument(
                 uid = uid,
                 authorName = authorName,
