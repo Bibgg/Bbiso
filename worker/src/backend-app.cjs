@@ -45,7 +45,13 @@ app.use(async (_req, res, next) => {
     await ensureMongoConnection();
     return next();
   } catch (error) {
-    console.error("MongoDB unavailable:", error?.message || "connection failed");
+    console.error(JSON.stringify({
+      event: "mongodb_connection_failed",
+      name: error?.name || "Error",
+      code: error?.code || null,
+      codeName: error?.codeName || null,
+      message: error?.message || "connection failed"
+    }));
     return res.status(503).json({ error: "Database temporarily unavailable" });
   }
 });
