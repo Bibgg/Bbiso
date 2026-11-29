@@ -56,7 +56,7 @@ class OmniAuthRepository(private val context: Context) {
                 val token = GoogleIdTokenCredential.createFrom(credential.data).idToken
                 val result = auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
                 val user = result.user ?: return Result.failure(IllegalStateException("Google user is unavailable"))
-                api.request("/api/auth/me")
+                api.request("/api/users/me")
                 Result.success(user)
             } else Result.failure(IllegalStateException("Unsupported Google credential"))
         } catch (e: GetCredentialCancellationException) { Result.failure(e) }
@@ -74,7 +74,7 @@ class OmniAuthRepository(private val context: Context) {
                 val token = GoogleIdTokenCredential.createFrom(credential.data).idToken
                 val result = auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
                 val user = result.user ?: return Result.failure(IllegalStateException("Google user is unavailable"))
-                api.request("/api/auth/me")
+                api.request("/api/users/me")
                 Result.success(user)
             } else Result.failure(IllegalStateException("No Google account available for auto sign-in"))
         } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
