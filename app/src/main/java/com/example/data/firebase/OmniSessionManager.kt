@@ -13,12 +13,24 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONObject
+import java.util.concurrent.TimeUnit
 
 class OmniSessionManager(
     context: Context
 ) {
     private val auth: FirebaseAuth = FirebaseAuth.getInstance()
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    private val apiClient = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
+        .callTimeout(25, TimeUnit.SECONDS)
+        .build()
     private val prefs = context.getSharedPreferences("omni_session_prefs", Context.MODE_PRIVATE)
 
     private val _currentUser = MutableStateFlow<FirebaseUser?>(auth.currentUser)
@@ -55,22 +67,57 @@ class OmniSessionManager(
     }
 
     /**
-     * Gets a Firebase ID token for authenticated API requests.
-     * The token is held in memory only and is never written to SharedPreferences.
+     * Firebase proves the Google identity. Exchange that short-lived Firebase ID
+     * token for a Bbiso API JWT; application data endpoints use only this JWT.
+     * The Firebase token remains in memory and is used separately by Cloudflare
+     * when it needs to verify the signed-in Google identity for upload signing.
      */
     suspend fun refreshJwtToken(forceRefresh: Boolean = false): String? {
         val user = auth.currentUser ?: return null
         return try {
-            val token = user.getIdToken(forceRefresh).await().token
-            if (!token.isNullOrBlank()) {
-                _jwtToken.value = token
-                _sessionStatus.value = "Firebase ID token ready"
+            val firebaseToken = user.getIdToken(forceRefresh).await().token
+                ?: throw IllegalStateException("Firebase did not return an ID token")
+            val body = JSONObject().toString().toRequestBody("application/json".toMediaType())
+            val request = Request.Builder()
+                .url("${com.example.BuildConfig.API_BASE_URL.trimEnd('/')}/api/auth/google")
+                .header("Authorization", "Bearer $firebaseToken")
+                .post(body)
+                .build()
+            val payload = withContext(Dispatchers.IO) {
+                apiClient.newCall(request).execute().use { response ->
+                    val raw = response.body?.string().orEmpty()
+                    if (!response.isSuccessful) {
+                        val message = try { JSONObject(raw).optString("error") } catch (_: Exception) { "" }
+                        throw IllegalStateException(message.ifBlank { "Bbiso API login failed (HTTP ${response.code})" })
+                    }
+                    JSONObject(raw)
+                }
             }
-            token
+            val jwt = payload.optString("token").takeIf { it.isNotBlank() }
+                ?: throw IllegalStateException("Bbiso API did not return a session token")
+            val profile = payload.optJSONObject("user")
+            if (profile != null) {
+                _userProfile.value = com.example.data.model.UserProfile(
+                    uid = profile.optString("uid", user.uid),
+                    email = profile.optString("email", user.email.orEmpty()),
+                    username = profile.optString("handle"),
+                    full_name = profile.optString("name", user.displayName.orEmpty()),
+                    display_name = profile.optString("name", user.displayName.orEmpty()),
+                    dob = profile.optString("dob"),
+                    avatar_url = profile.optString("avatarUrl", user.photoUrl?.toString().orEmpty()),
+                    bio = profile.optString("bio"),
+                    phone_number = profile.optString("phoneNumber"),
+                    phone_or_email = profile.optString("email", user.email.orEmpty()),
+                    private_account = profile.optBoolean("privateAccount", false)
+                )
+            }
+            _jwtToken.value = jwt
+            _sessionStatus.value = "Bbiso API session ready"
+            jwt
         } catch (e: Exception) {
-            Log.w("OmniSession", "Could not refresh Firebase ID token: ${e.message}")
+            Log.w("OmniSession", "Could not exchange Google login for Bbiso API token: ${e.message}")
             _jwtToken.value = null
-            _sessionStatus.value = "Token refresh failed"
+            _sessionStatus.value = "Backend login unavailable"
             null
         }
     }
