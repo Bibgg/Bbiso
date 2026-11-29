@@ -136,7 +136,7 @@ class BbisoApiClient(context: Context) {
                 lastError = error
             }
         }
-        throw IOException("Bbiso servers are unavailable. Please try again shortly.", lastError)
+        throw IOException("Bbiso Cloudflare API is unavailable. Please try again shortly.", lastError)
     }
 
     private fun execute(request: Request): JSONObject {
