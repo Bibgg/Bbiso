@@ -2,6 +2,9 @@
 // Replaces the Render server for the endpoints the Android app uses today.
 import { verifyFirebaseIdToken } from "./firebase-auth.js";
 import { createUploadTicket } from "./cloudinary.js";
+import { MongoDBConnection } from "./mongodb-connection.js";
+
+export { MongoDBConnection };
 
 const SECURITY_HEADERS = {
   "content-type": "application/json; charset=utf-8",
@@ -82,11 +85,26 @@ export async function handleRequest(request, env, deps = {}) {
 
   if (url.pathname === "/" || url.pathname === "/health") {
     if (request.method !== "GET") return json(request, env, 405, { error: "Method not allowed" });
-    return json(request, env, 200, {
-      ok: true,
+    let database = "not_configured";
+    if (env.MONGODB_CONNECTION && env.MONGODB_URI) {
+      try {
+        const id = env.MONGODB_CONNECTION.idFromName("bbiso-primary");
+        const stub = env.MONGODB_CONNECTION.get(id);
+        const ping = await stub.fetch("https://mongodb.internal/ping", { method: "POST" });
+        database = ping.ok ? "connected" : "disconnected";
+      } catch {
+        database = "disconnected";
+      }
+    }
+    const cloudinary = Boolean(env.CLOUDINARY_CLOUD_NAME && env.CLOUDINARY_API_KEY && env.CLOUDINARY_API_SECRET);
+    const status = database === "disconnected" ? 503 : 200;
+    return json(request, env, status, {
+      ok: status === 200,
       service: "bbiso-api",
       runtime: "cloudflare-workers",
-      cloudinary: Boolean(env.CLOUDINARY_CLOUD_NAME && env.CLOUDINARY_API_KEY && env.CLOUDINARY_API_SECRET)
+      role: "primary",
+      database,
+      cloudinary
     });
   }
 
