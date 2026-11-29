@@ -42,7 +42,7 @@ data class CloudinaryUploadResult(
 class CloudinaryUploadRepository(
     private val context: Context,
     private val auth: FirebaseAuth = FirebaseAuth.getInstance(),
-    private val apiBaseUrl: String = "https://bbiso-api.onrender.com"
+    private val apiBaseUrl: String = com.example.BuildConfig.API_BASE_URL
 ) {
     private val client = OkHttpClient.Builder()
         .connectTimeout(30, TimeUnit.SECONDS)
