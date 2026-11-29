@@ -124,9 +124,7 @@ fun OmniInlineVideoPlayer(
             uriStr.endsWith(".m3u8") ||
             uriStr.endsWith(".mov") ||
             uriStr.endsWith(".3gp") ||
-            uriStr.contains("sample_reel") ||
-            uriStr.contains("video") ||
-            (!uriStr.contains("unsplash.com") && !uriStr.endsWith(".jpg") && !uriStr.endsWith(".png") && !uriStr.endsWith(".webp"))
+            uriStr.contains("/video/")
         }
     }
 
@@ -216,18 +214,6 @@ fun OmniInlineVideoPlayer(
             }
 
             override fun onPlayerError(error: PlaybackException) {
-                try {
-                    val fallbackUri = Uri.parse("android.resource://${context.packageName}/raw/sample_reel")
-                    if (parsedUri != fallbackUri) {
-                        exoPlayer?.let { player ->
-                            player.setMediaItem(MediaItem.fromUri(fallbackUri))
-                            player.prepare()
-                            if (isPlaying) player.play()
-                        }
-                        return
-                    }
-                } catch (_: Exception) {}
-
                 hasPlaybackError = true
                 isBuffering = false
             }
