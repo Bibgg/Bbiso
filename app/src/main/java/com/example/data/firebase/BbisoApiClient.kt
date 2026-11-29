@@ -107,7 +107,7 @@ class BbisoApiClient(context: Context) {
     fun clearSession() { apiToken = null }
 
     /**
-     * Cloudflare-only request transport. No request is redirected to Render.
+     * Cloudflare-only request transport. All requests use the configured Cloudflare Worker origin.
      * Network and server errors are returned clearly to the caller.
      */
     private fun executeWithFailover(requestFor: (String) -> Request): JSONObject {
