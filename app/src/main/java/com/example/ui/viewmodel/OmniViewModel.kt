@@ -523,7 +523,7 @@ class OmniViewModel @JvmOverloads constructor(
                         is MediaPipelineResult.Uploading -> {
                             _uploadProgressPercent.value = result.progressPercent
                         }
-                        is MediaPipelineResult.SavingToFirestore -> {
+                        is MediaPipelineResult.SavingToBackend -> {
                             _uploadProgressPercent.value = 100
                         }
                         is MediaPipelineResult.Success -> {
