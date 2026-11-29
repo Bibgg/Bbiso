@@ -359,15 +359,13 @@ fun SnapPostCard(
                 }
 
                 // View comments link
-                if (post.commentCount >= 0) {
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = "View all ${post.commentCount} comments",
-                        color = TextMuted,
-                        fontSize = 12.sp,
-                        modifier = Modifier.clickable { onCommentClick() }
-                    )
-                }
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "View all ${post.commentCount} comments",
+                    color = TextMuted,
+                    fontSize = 12.sp,
+                    modifier = Modifier.clickable { onCommentClick() }
+                )
             }
 
             Spacer(modifier = Modifier.height(10.dp))
