@@ -1,44 +1,53 @@
 # Bbiso API on Cloudflare Workers
 
-Free-tier Worker endpoint for Android signed media uploads.
+Cloudflare Worker is the intended primary API. Render remains the backup and must not be deleted. Both services are designed to use the same MongoDB Atlas database so a failover does not split app data.
 
-| Route | What it does |
+## Current Worker routes
+
+| Route | Current behavior |
 |---|---|
-| `GET /health` | Status check and Cloudinary credential readiness |
+| `GET /health` | Reports Worker, Cloudinary configuration and shared MongoDB connection status |
 | `POST /api/media/upload-signature` | Verifies Firebase ID token and returns a UID-scoped Cloudinary signed-upload ticket |
 
-The Android app uploads media bytes directly to Cloudinary. Post, story, profile and social metadata is saved through the Render API into MongoDB. Firebase is used only to verify Google Authentication tokens for upload-ticket signing.
+**Important:** this branch adds the shared MongoDB connection foundation and health check. It does not yet port all profile/feed/story/chat/forum endpoints from the Render Express API. The Android data API must not be switched to Cloudflare until those routes are ported and tested. The existing Android upload flow already tries Cloudflare first and uses Render as its upload-ticket fallback.
 
-## Configuration
+## Shared MongoDB setup
 
-The Cloudinary cloud name is a non-secret Worker variable in `wrangler.toml`:
+The Worker uses the official MongoDB Node.js driver inside a Durable Object so its MongoDB connection can be reused. It must point to the exact same Atlas cluster and `bbiso` database used by Render.
+
+In Cloudflare Dashboard:
+
+1. Open Workers & Pages → `bbiso-api` → Settings → Variables and Secrets.
+2. Add `MONGODB_URI` as a **Secret** (not a plain-text variable).
+3. Use the same MongoDB Atlas connection string configured as Render's `MONGO_URI`. Do not paste the URI into GitHub, source files, or chat.
+4. Ensure the Atlas Network Access list allows Cloudflare Workers egress as described in Cloudflare's MongoDB connection guide.
+
+The Worker uses Durable Object binding `MONGODB_CONNECTION` and class `MongoDBConnection`. `GET /health` pings the `bbiso` database and returns HTTP 503 if the configured database cannot be reached. If the secret has not yet been added, the response reports `database: "not_configured"`.
+
+## Cloudinary and Firebase
+
+The Cloudinary cloud name is a non-secret Worker variable:
 
 ```toml
 CLOUDINARY_CLOUD_NAME = "rgsshthg"
 ```
 
-Set only these two values as Worker secrets; never commit them:
+Keep these as Worker secrets only:
+
+- `CLOUDINARY_API_KEY`
+- `CLOUDINARY_API_SECRET`
+
+Firebase ID-token verification uses the Firebase project's public signing keys and does not require a service-account private key. The project ID is `bbiso-99158`.
+
+## Test and deploy
 
 ```bash
-npx wrangler secret put CLOUDINARY_API_KEY
-npx wrangler secret put CLOUDINARY_API_SECRET
+npm install
+npm test
+npx wrangler deploy --dry-run
 npx wrangler deploy
 ```
 
-Or in Cloudflare Dashboard: Workers & Pages > `bbiso-api` > Settings > Variables and Secrets:
-- Variable: `CLOUDINARY_CLOUD_NAME`
-- Secret: `CLOUDINARY_API_KEY`
-- Secret: `CLOUDINARY_API_SECRET`
+The GitHub Actions deployment job requires repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. Without them, CI can validate the Worker but will skip deployment.
 
-The Worker uses Firebase project `bbiso-99158`. Its Firebase ID-token verification uses Google's public signing keys and does not require a Firebase service-account private key.
-
-## Tests and deployment
-
-```bash
-npm test
-npx wrangler deploy --dry-run
-```
-
-The GitHub Actions deployment job requires repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. Without those, CI runs tests and bundle validation but skips the automatic deploy step.
-
-The Worker rate limiter is configured in `wrangler.toml` (30 upload tickets per user per minute).
+Never put MongoDB or Cloudinary secrets in the Android APK or Git repository.
