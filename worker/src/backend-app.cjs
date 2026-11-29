@@ -432,13 +432,40 @@ app.delete("/api/users/me", requireAuth, async (req, res, next) => {
     return res.json({ deleted: true, uid });
   } catch (e) { next(e); }
 });
+// Derive social counts from the source collections so stale denormalized
+// counters cannot hide likes/comments/views that were successfully saved.
+async function withAccuratePostCounts(items) {
+  if (!items.length) return items;
+  const ids = items.map(item => item._id);
+  const countByPost = async (Model) => {
+    const rows = await Model.aggregate([
+      { $match: { postId: { $in: ids } } },
+      { $group: { _id: "$postId", count: { $sum: 1 } } }
+    ]);
+    return new Map(rows.map(row => [row._id.toString(), row.count]));
+  };
+  const [likes, comments, views] = await Promise.all([
+    countByPost(Like), countByPost(Comment), countByPost(PostView)
+  ]);
+  return items.map(post => {
+    const id = post._id.toString();
+    return {
+      ...post,
+      likesCount: likes.get(id) ?? 0,
+      commentsCount: comments.get(id) ?? 0,
+      viewsCount: views.get(id) ?? 0
+    };
+  });
+}
+
 app.get("/api/posts", async (req, res, next) => {
   try {
     const filter = {};
     if (["TUBE","SNAP","CHATTER","FORUM"].includes(String(req.query.format || "").toUpperCase())) filter.format = String(req.query.format).toUpperCase();
     if (req.query.uid) filter.authorUid = String(req.query.uid).slice(0, 128);
     const items = await Post.find(filter).sort({ createdAt: -1 }).limit(60).lean();
-    return res.json({ items: items.map(p => ({ ...p, id: p._id.toString(), postId: p._id.toString(), uid: p.authorUid })) });
+    const counted = await withAccuratePostCounts(items);
+    return res.json({ items: counted.map(p => ({ ...p, id: p._id.toString(), postId: p._id.toString(), uid: p.authorUid })) });
   } catch (e) { next(e); }
 });
 app.post("/api/posts", requireAuth, async (req, res, next) => {
