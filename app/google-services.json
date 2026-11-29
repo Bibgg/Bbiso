@@ -14,11 +14,11 @@
       },
       "oauth_client": [
         {
-          "client_id": "1044383856750-6vm8e1o7meprl13bmoomre3irpum6cu7.apps.googleusercontent.com",
+          "client_id": "1044383856750-05bkn07gjb7pf7kcvncljsa0pfrahf22.apps.googleusercontent.com",
           "client_type": 1,
           "android_info": {
             "package_name": "com.aistudio.omnisocialbox.elmlpx",
-            "certificate_hash": "f4661683668c23db15dd3bf4839e6a5f8fffae24"
+            "certificate_hash": "d08801106f46beda83636c943ba9515217a8252c"
           }
         },
         {
