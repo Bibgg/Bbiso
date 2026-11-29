@@ -21,11 +21,17 @@ android {
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
-    // Bbiso API (Cloudflare Worker). Override with -PbbisoApiBaseUrl=... or BBISO_API_BASE_URL.
-    val apiBaseUrl = (project.findProperty("bbisoApiBaseUrl") as String?)
-      ?: System.getenv("BBISO_API_BASE_URL")
+    // Cloudflare is primary; Render stays configured as the backup API.
+    val apiPrimaryBaseUrl = (project.findProperty("bbisoPrimaryApiBaseUrl") as String?)
+      ?: System.getenv("BBISO_PRIMARY_API_BASE_URL")
+      ?: "https://bbiso-api.bibekgc07.workers.dev"
+    val apiBackupBaseUrl = (project.findProperty("bbisoBackupApiBaseUrl") as String?)
+      ?: System.getenv("BBISO_BACKUP_API_BASE_URL")
       ?: "https://bbiso-api.onrender.com"
-    buildConfigField("String", "API_BASE_URL", "\"${apiBaseUrl.trimEnd('/')}\"")
+    buildConfigField("String", "API_PRIMARY_BASE_URL", "\"\${apiPrimaryBaseUrl.trimEnd('/')}\\"")
+    buildConfigField("String", "API_BACKUP_BASE_URL", "\"\${apiBackupBaseUrl.trimEnd('/')}\\"")
+    // Existing media-upload code uses this Render backup constant.
+    buildConfigField("String", "API_BASE_URL", "\"\${apiBackupBaseUrl.trimEnd('/')}\\"")
     // Cloudflare upload signer. Override with -PbbisoUploadWorkerUrl=... or BBISO_UPLOAD_WORKER_URL.
     val uploadWorkerUrl = (project.findProperty("bbisoUploadWorkerUrl") as String?)
       ?: System.getenv("BBISO_UPLOAD_WORKER_URL")
