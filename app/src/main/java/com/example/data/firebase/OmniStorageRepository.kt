@@ -32,7 +32,7 @@ sealed interface MediaPipelineResult {
 /** All media bytes go to Cloudinary; all media metadata goes to Render + MongoDB. */
 class OmniStorageRepository(
     private val context: Context,
-    private val firestoreRepository: OmniFirestoreRepository = OmniFirestoreRepository(context),
+    private val backendRepository: OmniBackendRepository = OmniBackendRepository(context),
     private val auth: FirebaseAuth = FirebaseAuth.getInstance()
 ) {
     private fun requireUserId(): String = auth.currentUser?.uid
@@ -113,7 +113,7 @@ class OmniStorageRepository(
                 format = format.name,
                 tags = tags
             )
-            val saved = firestoreRepository.createPost(post)
+            val saved = backendRepository.createPost(post)
             if (saved.isSuccess) emit(MediaPipelineResult.Success(saved.getOrThrow(), mediaUrl))
             else emit(MediaPipelineResult.Failed(saved.exceptionOrNull()?.localizedMessage ?: "Could not save post to Bbiso backend"))
         } catch (e: CancellationException) { throw e }
@@ -150,7 +150,7 @@ class OmniStorageRepository(
                 durationSeconds = uploaded.durationSeconds,
                 expiresAt = com.google.firebase.Timestamp(java.util.Date(expiry * 1000L))
             )
-            val saved = firestoreRepository.createStory(story)
+            val saved = backendRepository.createStory(story)
             if (saved.isSuccess) emit(MediaPipelineResult.Success(saved.getOrThrow(), uploaded.secureUrl))
             else emit(MediaPipelineResult.Failed(saved.exceptionOrNull()?.localizedMessage ?: "Could not save story to Bbiso backend"))
         } catch (e: CancellationException) { throw e }
