@@ -147,13 +147,14 @@ fun MediaUploadScreen(
     isUploading: Boolean = false,
     uploadProgressPercent: Int? = null,
     initialCategory: UploadCategory = UploadCategory.TUBE,
+    initialMediaUri: Uri? = null,
     modifier: Modifier = Modifier
 ) {
     val coroutineScope = rememberCoroutineScope()
     val context = LocalContext.current
 
     var selectedCategory by remember { mutableStateOf(initialCategory) }
-    var selectedMediaUri by remember { mutableStateOf<Uri?>(null) }
+    var selectedMediaUri by remember { mutableStateOf(initialMediaUri) }
     var selectedFileName by remember { mutableStateOf<String?>(null) }
     var titleText by remember { mutableStateOf("") }
     var captionText by remember { mutableStateOf("") }
@@ -178,13 +179,9 @@ fun MediaUploadScreen(
         }
     }
 
-    // Launch only the media type selected in Creation Studio (Snap, Tube, or Story).
-    // Plus itself never opens the gallery; the user must choose an uploader first.
-    LaunchedEffect(initialCategory) {
-        mediaPickerLauncher.launch(
-            PickVisualMediaRequest(initialCategory.visualMediaType)
-        )
-    }
+    // The Creation Studio launches the native picker from the home surface first.
+    // This editor is shown only after media has been selected, so it no longer sits
+    // behind the Android picker as the legacy "New Upload" background screen.
 
     // Native Android System File/Document Picker
     val filePickerLauncher = rememberLauncherForActivityResult(
