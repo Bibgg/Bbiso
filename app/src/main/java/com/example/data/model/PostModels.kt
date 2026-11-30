@@ -43,6 +43,8 @@ data class FeedPost(
     val title: String? = null,
     val body: String,
     val mediaUrls: List<String> = emptyList(),
+    val isVideo: Boolean = false,
+    val thumbnailUrl: String = "",
     val videoDuration: String? = null,
     val tags: List<String> = emptyList(),
     val likeCount: Int = 0,
