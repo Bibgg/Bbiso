@@ -14,6 +14,8 @@ data class UserProfile(
     val phone_number: String = "",
     val phone_or_email: String = "",
     val private_account: Boolean = false,
+    val profile_views_count: Long = 0L,
+    val is_following: Boolean = false,
     val created_at: Date? = null,
     val updated_at: Date? = null
 ) {
