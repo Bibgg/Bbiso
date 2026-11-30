@@ -273,18 +273,40 @@ class OmniViewModel @JvmOverloads constructor(
         _selectedFilter.value = filter
     }
 
-    fun onToggleLike(postId: String) {
-        val currentlyLiked = _userLikedPostIds.value.contains(postId)
-        val isLikedNow = !currentlyLiked
-        val updatedSet = if (isLikedNow) _userLikedPostIds.value + postId else _userLikedPostIds.value - postId
-        _userLikedPostIds.value = updatedSet
+    private val _pendingLikePostIds = MutableStateFlow<Set<String>>(emptySet())
 
+    fun onToggleLike(postId: String) {
+        if (_pendingLikePostIds.value.contains(postId)) return
+
+        // Sample/demo posts are not stored in Firestore; keep their likes local.
+        if (_cloudPosts.value.none { it.id == postId }) {
+            repository.toggleLike(postId)
+            return
+        }
+
+        if (authRepository.getCurrentUser() == null) {
+            _showAuthScreen.value = true
+            viewModelScope.launch {
+                _effects.emit(OmniEffect.ShowToast("Sign in to like and save posts."))
+            }
+            return
+        }
+
+        val previousSet = _userLikedPostIds.value
+        val isLikedNow = !previousSet.contains(postId)
+        val optimisticSet = if (isLikedNow) previousSet + postId else previousSet - postId
+        _userLikedPostIds.value = optimisticSet
         repository.toggleLike(postId)
+        _pendingLikePostIds.value = _pendingLikePostIds.value + postId
+
         viewModelScope.launch {
-            try {
-                firestoreRepository.toggleLike(postId, isLikedNow)
-            } catch (e: Exception) {
-                // Handled gracefully
+            val result = firestoreRepository.toggleLike(postId, isLikedNow)
+            _pendingLikePostIds.value = _pendingLikePostIds.value - postId
+            if (result.isFailure) {
+                // Roll back the optimistic UI so a failed save never looks successful.
+                _userLikedPostIds.value = previousSet
+                repository.toggleLike(postId)
+                _effects.emit(OmniEffect.ShowToast("Like could not be saved. Please try again."))
             }
         }
     }
