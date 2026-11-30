@@ -154,6 +154,7 @@ fun MediaUploadScreen(
 
     var selectedCategory by remember { mutableStateOf(initialCategory) }
     var selectedMediaUri by remember { mutableStateOf<Uri?>(null) }
+    var selectedMediaIsVideo by remember { mutableStateOf(false) }
     var selectedFileName by remember { mutableStateOf<String?>(null) }
     var titleText by remember { mutableStateOf("") }
     var captionText by remember { mutableStateOf("") }
@@ -170,6 +171,7 @@ fun MediaUploadScreen(
     ) { uri: Uri? ->
         if (uri != null) {
             selectedMediaUri = uri
+            selectedMediaIsVideo = context.contentResolver.getType(uri).orEmpty().startsWith("video/")
             selectedFileName = uri.lastPathSegment ?: "Selected Media"
         }
     }
@@ -233,7 +235,7 @@ fun MediaUploadScreen(
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier
-                                .clickable { selectedMediaUri = null }
+                                .clickable { selectedMediaUri = null; selectedMediaIsVideo = false }
                                 .padding(end = 16.dp)
                         )
                     }
@@ -260,6 +262,7 @@ fun MediaUploadScreen(
                                     if (selectedCategory != category) {
                                         selectedCategory = category
                                         selectedMediaUri = null // Reset selection on tab switch
+                                        selectedMediaIsVideo = false
                                     }
                                 }
                                 .padding(vertical = 8.dp)
@@ -504,7 +507,7 @@ fun MediaUploadScreen(
                             .border(1.dp, DarkBorder, RoundedCornerShape(16.dp))
                             .testTag("media_preview_box")
                     ) {
-                        if (selectedCategory == UploadCategory.TUBE) {
+                        if (selectedCategory == UploadCategory.TUBE || (selectedCategory == UploadCategory.STORY && selectedMediaIsVideo)) {
                             OmniInlineVideoPlayer(
                                 videoUrl = selectedMediaUri.toString(),
                                 thumbnailUrl = null,
