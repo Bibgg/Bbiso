@@ -504,6 +504,7 @@ app.delete("/api/users/me", requireAuth, async (req, res, next) => {
       Comment.deleteMany({ authorId: req.user._id }),
       StoryView.deleteMany({ userId: req.user._id }),
       Message.deleteMany({ chatId: { $in: chatIds } }),
+      Notification.deleteMany({ $or: [{ recipientId: req.user._id }, { actorId: req.user._id }] }),
       Chat.deleteMany({ participants: req.user._id })
     ]);
     await User.deleteOne({ _id: req.user._id });
