@@ -42,6 +42,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.audio.OmniGreetingEngine
 import com.example.ui.components.CommentsBottomSheet
 import com.example.ui.components.CreatePostBottomSheet
+import com.example.ui.components.CreationStudioSheet
 import com.example.ui.components.OmniBottomBar
 import com.example.ui.components.OmniTopBar
 import com.example.ui.components.StoryViewerDialog
@@ -78,6 +79,8 @@ class MainActivity : ComponentActivity() {
                 val uiState by viewModel.uiState.collectAsStateWithLifecycle()
                 val snackbarHostState = remember { SnackbarHostState() }
                 var isTubeControlsVisible by remember { mutableStateOf(true) }
+                var showCreationStudio by rememberSaveable { mutableStateOf(false) }
+                var selectedUploadCategory by remember { mutableStateOf(UploadCategory.TUBE) }
 
                 LaunchedEffect(Unit) {
                     viewModel.authRepository.attemptAutoSignIn()
@@ -102,6 +105,9 @@ class MainActivity : ComponentActivity() {
                 var viewingUid by rememberSaveable { mutableStateOf<String?>(null) }
                 var showPeopleSearch by rememberSaveable { mutableStateOf(false) }
                 val openUser: (String) -> Unit = { uid -> if (uid.isNotBlank()) viewingUid = uid }
+
+                // Hardware back handler for the creation studio
+                BackHandler(enabled = showCreationStudio) { showCreationStudio = false }
 
                 // Hardware back handler for auth screen
                 BackHandler(enabled = uiState.showAuthScreen) {
@@ -154,7 +160,7 @@ class MainActivity : ComponentActivity() {
                             OmniBottomBar(
                                 currentTab = uiState.activeTab,
                                 onTabSelected = { tab -> viewModel.onTabSelected(tab) },
-                                onCreateClick = { viewModel.openCreateModal() }
+                                onCreateClick = { showCreationStudio = true }
                             )
                         }
                     },
@@ -202,7 +208,7 @@ class MainActivity : ComponentActivity() {
                                     stories = uiState.stories,
                                     currentUser = uiState.currentUser,
                                     onStoryClick = { story -> viewModel.openStory(story) },
-                                    onAddStoryClick = { viewModel.openCreateModal() },
+                                    onAddStoryClick = { selectedUploadCategory = UploadCategory.STORY; viewModel.openStoryUploadScreen() },
                                     onLikeClick = { id -> viewModel.onToggleLike(id) },
                                     onCommentClick = { id -> viewModel.openComments(id) },
                                     onBookmarkClick = { id -> viewModel.onToggleBookmark(id) }
@@ -250,6 +256,36 @@ class MainActivity : ComponentActivity() {
                     )
                 }
 
+                // New Plus menu: route each creation type to its own picker or composer.
+                if (showCreationStudio) {
+                    CreationStudioSheet(
+                        onDismiss = { showCreationStudio = false },
+                        onSnap = {
+                            showCreationStudio = false
+                            selectedUploadCategory = UploadCategory.SNAP
+                            viewModel.openMediaUploadScreen()
+                        },
+                        onTube = {
+                            showCreationStudio = false
+                            selectedUploadCategory = UploadCategory.TUBE
+                            viewModel.openMediaUploadScreen()
+                        },
+                        onStory = {
+                            showCreationStudio = false
+                            selectedUploadCategory = UploadCategory.STORY
+                            viewModel.openStoryUploadScreen()
+                        },
+                        onChat = {
+                            showCreationStudio = false
+                            viewModel.openCreateModal()
+                        },
+                        onForum = {
+                            showCreationStudio = false
+                            viewModel.openCreateModal()
+                        }
+                    )
+                }
+
                 // Create Post Modal Sheet
                 if (uiState.showCreateModal) {
                     CreatePostBottomSheet(
@@ -258,7 +294,8 @@ class MainActivity : ComponentActivity() {
                         onSubmit = { format, title, body, mediaUrls, community, tags ->
                             viewModel.createNewPost(format, title, body, mediaUrls, community, tags)
                         },
-                        onOpenStudioMediaUpload = {
+                        onOpenStudioMediaUpload = { format ->
+                            selectedUploadCategory = if (format == com.example.data.model.PostFormat.SNAP) UploadCategory.SNAP else UploadCategory.TUBE
                             viewModel.closeCreateModal()
                             viewModel.openMediaUploadScreen()
                         }
@@ -271,7 +308,7 @@ class MainActivity : ComponentActivity() {
                         onDismiss = { viewModel.closeMediaUploadScreen() },
                         isUploading = uiState.isUploadingMedia,
                         uploadProgressPercent = uiState.uploadProgressPercent,
-                        initialCategory = if (uiState.isStoryUploadMode) UploadCategory.STORY else UploadCategory.TUBE,
+                        initialCategory = selectedUploadCategory,
                         onPostCreated = { format, title, body, mediaUri, isVideo, isStory, tags ->
                             viewModel.uploadMediaAndPublish(
                                 mediaUri = mediaUri,
