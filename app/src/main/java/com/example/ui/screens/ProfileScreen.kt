@@ -562,7 +562,7 @@ fun ProfileScreen(
                             contentAlignment = Alignment.Center
                         ) { CircularProgressIndicator(color = CyberCyan) }
                         uiState.followListError != null -> Text(
-                            uiState.followListError,
+                            uiState.followListError.orEmpty(),
                             color = TextSecondary,
                             modifier = Modifier.padding(vertical = 20.dp)
                         )
