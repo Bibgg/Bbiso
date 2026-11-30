@@ -18,6 +18,8 @@ import java.util.Date
 import java.text.SimpleDateFormat
 import java.util.Locale
 
+data class UserInteractionSets(val likedPostIds: Set<String>, val bookmarkedPostIds: Set<String>)
+
 data class UserRestoreData(
     val profile: UserProfile?,
     val posts: List<OmniPostDocument>,
@@ -30,6 +32,11 @@ data class UserRestoreData(
  * There are no Firestore SDK calls in this repository.
  */
 class OmniBackendRepository(private val context: Context) {
+    companion object {
+        @Volatile private var processForeground = true
+        fun setAppForegrounded(foreground: Boolean) { processForeground = foreground }
+    }
+
     private val api = BbisoApiClient(context)
 
     private fun date(value: JSONObject, key: String): Date? {
@@ -75,6 +82,8 @@ class OmniBackendRepository(private val context: Context) {
         format = json.optString("format", "SNAP"),
         likesCount = json.optLong("likesCount"),
         commentsCount = json.optLong("commentsCount"),
+        sharesCount = json.optLong("sharesCount"),
+        viewsCount = json.optLong("viewsCount"),
         createdAt = date(json, "createdAt"),
         updatedAt = date(json, "updatedAt")
     )
@@ -98,18 +107,33 @@ class OmniBackendRepository(private val context: Context) {
     private fun JSONArray?.strings(): List<String> =
         if (this == null) emptyList() else (0 until length()).mapNotNull { optString(it).takeIf(String::isNotBlank) }
 
+    private fun parseComment(item: JSONObject): Comment {
+        val handle = item.optString("authorHandle")
+        return Comment(
+            id = item.optString("id", item.optString("_id")),
+            author = User(
+                id = item.optString("authorUid"),
+                username = if (handle.startsWith("@")) handle else "@$handle",
+                displayName = item.optString("authorName", "Bbiso User"),
+                avatarUrl = item.optString("authorAvatarUrl")
+            ),
+            text = item.optString("body"),
+            timestamp = date(item, "createdAt")?.let { SimpleDateFormat("MMM d, h:mm a", Locale.getDefault()).format(it) } ?: "Just now"
+        )
+    }
+
     private suspend fun list(path: String): List<JSONObject> {
         val items = api.publicRequest(path).optJSONArray("items") ?: JSONArray()
         return (0 until items.length()).mapNotNull { items.optJSONObject(it) }
     }
 
-    fun observeUserProfile(userId: String): Flow<UserProfile?> = flow {
+    fun observeUserProfile(userId: String, isForeground: () -> Boolean = { processForeground }): Flow<UserProfile?> = flow {
         while (true) {
-            try {
+            if (isForeground()) try {
                 val json = api.request("/api/users/$userId").optJSONObject("user")
                 emit(if (json == null) null else profile(json))
-            } catch (e: CancellationException) { throw e } catch (_: Exception) { emit(null) }
-            delay(20_000)
+            } catch (e: CancellationException) { throw e } catch (_: Exception) { /* keep last profile */ }
+            delay(25_000)
         }
     }
 
@@ -117,29 +141,29 @@ class OmniBackendRepository(private val context: Context) {
         api.request("/api/users/$userId").optJSONObject("user")?.let(::profile)
     } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
 
-    fun observePosts(formatFilter: String? = null): Flow<List<OmniPostDocument>> = flow {
+    fun observePosts(formatFilter: String? = null, isForeground: () -> Boolean = { processForeground }): Flow<List<OmniPostDocument>> = flow {
         while (true) {
-            try {
+            if (isForeground()) try {
                 val path = if (formatFilter.isNullOrBlank()) "/api/posts" else "/api/posts?format=$formatFilter"
                 emit(list(path).map(::post))
-            } catch (e: CancellationException) { throw e } catch (_: Exception) { emit(emptyList()) }
-            delay(20_000)
+            } catch (e: CancellationException) { throw e } catch (_: Exception) { /* keep last successful feed */ }
+            delay(25_000)
         }
     }
 
-    fun observeUserPosts(userId: String): Flow<List<OmniPostDocument>> = flow {
+    fun observeUserPosts(userId: String, isForeground: () -> Boolean = { processForeground }): Flow<List<OmniPostDocument>> = flow {
         while (true) {
-            try { emit(list("/api/posts?uid=$userId").map(::post)) }
-            catch (e: CancellationException) { throw e } catch (_: Exception) { emit(emptyList()) }
-            delay(20_000)
+            if (isForeground()) try { emit(list("/api/posts?uid=$userId").map(::post)) }
+            catch (e: CancellationException) { throw e } catch (_: Exception) { /* keep last posts */ }
+            delay(25_000)
         }
     }
 
-    fun observeStories(): Flow<List<OmniStoryDocument>> = flow {
+    fun observeStories(isForeground: () -> Boolean = { processForeground }): Flow<List<OmniStoryDocument>> = flow {
         while (true) {
-            try { emit(list("/api/stories").map(::story).filter { (it.expiresAt?.time ?: 0L) > System.currentTimeMillis() }) }
-            catch (e: CancellationException) { throw e } catch (_: Exception) { emit(emptyList()) }
-            delay(20_000)
+            if (isForeground()) try { emit(list("/api/stories").map(::story).filter { (it.expiresAt?.time ?: 0L) > System.currentTimeMillis() }) }
+            catch (e: CancellationException) { throw e } catch (_: Exception) { /* keep last stories */ }
+            delay(25_000)
         }
     }
 
@@ -190,30 +214,26 @@ class OmniBackendRepository(private val context: Context) {
         Result.success(Unit)
     } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
 
-    suspend fun getComments(postId: String): List<Comment> = try {
+    suspend fun getComments(postId: String): Result<List<Comment>> = try {
         val items = api.publicRequest("/api/posts/$postId/comments").optJSONArray("items") ?: JSONArray()
-        (0 until items.length()).mapNotNull { index ->
-            items.optJSONObject(index)?.let { item ->
-                val handle = item.optString("authorHandle")
-                Comment(
-                    id = item.optString("id", item.optString("_id")),
-                    author = User(
-                        id = item.optString("authorUid"),
-                        username = if (handle.startsWith("@")) handle else "@$handle",
-                        displayName = item.optString("authorName", "Bbiso User"),
-                        avatarUrl = item.optString("authorAvatarUrl")
-                    ),
-                    text = item.optString("body"),
-                    timestamp = "Just now"
-                )
-            }
-        }
-    } catch (e: CancellationException) { throw e } catch (_: Exception) { emptyList() }
+        Result.success((0 until items.length()).mapNotNull { items.optJSONObject(it)?.let(::parseComment) })
+    } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
 
-    suspend fun createComment(postId: String, parentId: String?, text: String): Result<Unit> = try {
+    suspend fun createComment(postId: String, parentId: String?, text: String): Result<Comment> = try {
         val body = JSONObject().put("body", text).put("parentId", parentId ?: JSONObject.NULL)
-        api.request("/api/posts/$postId/comments", "POST", body)
-        Result.success(Unit)
+        val response = api.request("/api/posts/$postId/comments", "POST", body)
+        val item = response.optJSONObject("item") ?: throw IllegalStateException("Comment response is missing the saved item")
+        Result.success(parseComment(item))
+    } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
+
+    suspend fun recordShare(postId: String): Result<Int> = try {
+        val response = api.request("/api/posts/$postId/share", "POST")
+        Result.success(response.optInt("sharesCount"))
+    } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
+
+    suspend fun markPostViewed(postId: String): Result<Long> = try {
+        val response = api.request("/api/posts/$postId/views", "POST")
+        Result.success(response.optLong("viewsCount"))
     } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
 
     suspend fun markStoryViewed(storyId: String): Result<Unit> = try {
@@ -221,43 +241,56 @@ class OmniBackendRepository(private val context: Context) {
         Result.success(Unit)
     } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
 
-    fun observeUserLikes(userId: String): Flow<Set<String>> = flow {
+    fun observeUserInteractions(isForeground: () -> Boolean = { processForeground }): Flow<UserInteractionSets> = flow {
         while (true) {
-            try { emit(api.request("/api/users/me/interactions").optJSONArray("likedPostIds").strings().toSet()) }
-            catch (e: CancellationException) { throw e } catch (_: Exception) { emit(emptySet()) }
-            delay(20_000)
+            if (isForeground()) try {
+                val data = api.request("/api/users/me/interactions")
+                emit(UserInteractionSets(
+                    data.optJSONArray("likedPostIds").strings().toSet(),
+                    data.optJSONArray("bookmarkedPostIds").strings().toSet()
+                ))
+            } catch (e: CancellationException) { throw e } catch (_: Exception) { /* preserve the last known set */ }
+            delay(25_000)
         }
     }
 
-    fun observeUserBookmarks(userId: String): Flow<Set<String>> = flow {
+    fun observeUserLikes(userId: String, isForeground: () -> Boolean = { processForeground }): Flow<Set<String>> = flow {
         while (true) {
-            try { emit(api.request("/api/users/me/interactions").optJSONArray("bookmarkedPostIds").strings().toSet()) }
-            catch (e: CancellationException) { throw e } catch (_: Exception) { emit(emptySet()) }
-            delay(20_000)
+            if (isForeground()) try { emit(api.request("/api/users/me/interactions").optJSONArray("likedPostIds").strings().toSet()) }
+            catch (e: CancellationException) { throw e } catch (_: Exception) { /* keep last interactions */ }
+            delay(25_000)
         }
     }
 
-    fun observeUserChats(): Flow<List<OmniChatDocument>> = flow {
+    fun observeUserBookmarks(userId: String, isForeground: () -> Boolean = { processForeground }): Flow<Set<String>> = flow {
         while (true) {
-            try {
+            if (isForeground()) try { emit(api.request("/api/users/me/interactions").optJSONArray("bookmarkedPostIds").strings().toSet()) }
+            catch (e: CancellationException) { throw e } catch (_: Exception) { /* keep last interactions */ }
+            delay(25_000)
+        }
+    }
+
+    fun observeUserChats(isForeground: () -> Boolean = { processForeground }): Flow<List<OmniChatDocument>> = flow {
+        while (true) {
+            if (isForeground()) try {
                 val items = api.request("/api/chats").optJSONArray("items") ?: JSONArray()
                 emit((0 until items.length()).mapNotNull { i ->
                     items.optJSONObject(i)?.let { OmniChatDocument(it.optString("chatId"), it.optJSONArray("participants").strings(), it.optString("lastMessage"), date(it, "updatedAt")) }
                 })
-            } catch (e: CancellationException) { throw e } catch (_: Exception) { emit(emptyList()) }
-            delay(15_000)
+            } catch (e: CancellationException) { throw e } catch (_: Exception) { /* keep last chats */ }
+            delay(25_000)
         }
     }
 
-    fun observeMessages(chatId: String): Flow<List<OmniChatMessageDocument>> = flow {
+    fun observeMessages(chatId: String, isForeground: () -> Boolean = { processForeground }): Flow<List<OmniChatMessageDocument>> = flow {
         while (true) {
-            try {
+            if (isForeground()) try {
                 val items = api.request("/api/chats/$chatId/messages").optJSONArray("items") ?: JSONArray()
                 emit((0 until items.length()).mapNotNull { i ->
                     items.optJSONObject(i)?.let { OmniChatMessageDocument(it.optString("messageId"), chatId, it.optString("senderUid"), it.optString("text"), it.optString("mediaUrl"), date(it, "createdAt")) }
                 })
-            } catch (e: CancellationException) { throw e } catch (_: Exception) { emit(emptyList()) }
-            delay(5_000)
+            } catch (e: CancellationException) { throw e } catch (_: Exception) { /* keep last messages */ }
+            delay(10_000)
         }
     }
 

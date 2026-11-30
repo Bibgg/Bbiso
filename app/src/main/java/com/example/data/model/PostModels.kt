@@ -50,7 +50,9 @@ data class FeedPost(
     val downvoteCount: Int = 0,
     val commentCount: Int = 0,
     val repostCount: Int = 0,
-    val viewCount: String = "12.4K",
+    val shareCount: Int = 0,
+    val viewCount: Long = 0L,
+    val commentsLoadError: String? = null,
     val isLiked: Boolean = false,
     val userVote: Int = 0, // +1, -1, 0
     val isBookmarked: Boolean = false,

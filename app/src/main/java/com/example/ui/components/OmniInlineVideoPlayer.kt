@@ -87,7 +87,8 @@ fun OmniInlineVideoPlayer(
     resizeMode: Int = AspectRatioFrameLayout.RESIZE_MODE_FIT,
     isControlsVisible: Boolean = true,
     onVideoClick: (() -> Unit)? = null,
-    onDoubleTap: (() -> Unit)? = null
+    onDoubleTap: (() -> Unit)? = null,
+    onPlaybackStarted: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -192,6 +193,10 @@ fun OmniInlineVideoPlayer(
                 isFirstFrameRendered = true
                 hasPlaybackError = false
                 isBuffering = false
+            }
+
+            override fun onIsPlayingChanged(isPlayingNow: Boolean) {
+                if (isPlayingNow) onPlaybackStarted?.invoke()
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {

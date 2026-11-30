@@ -1,5 +1,6 @@
 package com.example
 
+import com.example.data.firebase.OmniBackendRepository
 import com.example.ui.viewmodel.ProfileViewModel
 import com.example.ui.screens.EditProfileScreen
 import com.example.ui.screens.UserProfileScreen
@@ -65,6 +66,21 @@ import com.example.ui.viewmodel.OmniViewModel
 class MainActivity : ComponentActivity() {
 
     private val viewModel: OmniViewModel by viewModels()
+    private val profileViewModel: ProfileViewModel by viewModels()
+
+    override fun onStart() {
+        super.onStart()
+        OmniBackendRepository.setAppForegrounded(true)
+        viewModel.onAppForegrounded(true)
+        profileViewModel.onAppForegrounded(true)
+    }
+
+    override fun onStop() {
+        OmniBackendRepository.setAppForegrounded(false)
+        viewModel.onAppForegrounded(false)
+        profileViewModel.onAppForegrounded(false)
+        super.onStop()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -97,7 +113,6 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                val profileViewModel: ProfileViewModel = viewModel()
                 val profileUiState by profileViewModel.uiState.collectAsState()
                 var viewingUid by rememberSaveable { mutableStateOf<String?>(null) }
                 var showPeopleSearch by rememberSaveable { mutableStateOf(false) }
@@ -185,7 +200,8 @@ class MainActivity : ComponentActivity() {
                                     onBookmarkClick = { id -> viewModel.onToggleBookmark(id) },
                                     onRepostClick = { id -> viewModel.onRepost(id) },
                                     onPlayToggle = { id -> viewModel.onToggleVideoPlay(id) },
-                                    onMuteToggle = { id -> viewModel.onToggleVideoMute(id) }
+                                    onMuteToggle = { id -> viewModel.onToggleVideoMute(id) },
+                                    onPostViewed = { id -> if (uiState.isLoggedIn) viewModel.onPostViewed(id) }
                                 )
 
                                 OmniTab.TUBE -> TubeScreen(
@@ -193,7 +209,8 @@ class MainActivity : ComponentActivity() {
                                     onLikeClick = { id -> viewModel.onToggleLike(id) },
                                     onCommentClick = { id -> viewModel.openComments(id) },
                                     onBookmarkClick = { id -> viewModel.onToggleBookmark(id) },
-                                    onControlsVisibilityChanged = { visible -> isTubeControlsVisible = visible }
+                                    onControlsVisibilityChanged = { visible -> isTubeControlsVisible = visible },
+                                    onPostViewed = { id -> viewModel.onPostViewed(id) }
                                 )
 
                                 OmniTab.SNAP -> SnapScreen(
@@ -205,7 +222,8 @@ class MainActivity : ComponentActivity() {
                                     onAddStoryClick = { viewModel.openCreateModal() },
                                     onLikeClick = { id -> viewModel.onToggleLike(id) },
                                     onCommentClick = { id -> viewModel.openComments(id) },
-                                    onBookmarkClick = { id -> viewModel.onToggleBookmark(id) }
+                                    onBookmarkClick = { id -> viewModel.onToggleBookmark(id) },
+                                    onPostViewed = { id -> viewModel.onPostViewed(id) }
                                 )
 
                                 OmniTab.CHATTER -> ChatterScreen(

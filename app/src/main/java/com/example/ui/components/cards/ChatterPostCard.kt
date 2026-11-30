@@ -232,7 +232,7 @@ fun ChatterPostCard(
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = post.viewCount,
+                                text = post.viewCount.toString(),
                                 color = TextMuted,
                                 fontSize = 12.sp
                             )

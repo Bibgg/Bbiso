@@ -127,7 +127,16 @@ fun CommentsBottomSheet(
             ) {
                 item { Spacer(modifier = Modifier.height(8.dp)) }
 
-                if (post.comments.isEmpty()) {
+                if (post.commentsLoadError != null) {
+                    item {
+                        Text(
+                            text = "Could not load comments: ${post.commentsLoadError}",
+                            color = Color(0xFFFF7A7A),
+                            fontSize = 14.sp,
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 28.dp)
+                        )
+                    }
+                } else if (post.comments.isEmpty()) {
                     item {
                         Column(
                             modifier = Modifier

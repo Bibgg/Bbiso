@@ -138,6 +138,8 @@ const postSchema = new mongoose.Schema({
   format: { type: String, enum: ["TUBE","SNAP","CHATTER","FORUM"], default: "SNAP", index: true },
   likesCount: { type: Number, default: 0, min: 0 },
   commentsCount: { type: Number, default: 0, min: 0 },
+  sharesCount: { type: Number, default: 0, min: 0 },
+  viewsCount: { type: Number, default: 0, min: 0 },
   createdAt: { type: Date, default: Date.now, index: true }
 });
 const Post = mongoose.model("Post", postSchema);
@@ -195,6 +197,14 @@ const storyViewSchema = new mongoose.Schema({
 });
 storyViewSchema.index({ storyId: 1, userId: 1 }, { unique: true });
 const StoryView = mongoose.model("StoryView", storyViewSchema);
+
+const postViewSchema = new mongoose.Schema({
+  postId: { type: mongoose.Schema.Types.ObjectId, ref: "Post", required: true },
+  userId: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
+  createdAt: { type: Date, default: Date.now }
+});
+postViewSchema.index({ postId: 1, userId: 1 }, { unique: true });
+const PostView = mongoose.model("PostView", postViewSchema);
 
 const chatSchema = new mongoose.Schema({
   participants: [{ type: mongoose.Schema.Types.ObjectId, ref: "User", required: true }],
@@ -422,13 +432,40 @@ app.delete("/api/users/me", requireAuth, async (req, res, next) => {
     return res.json({ deleted: true, uid });
   } catch (e) { next(e); }
 });
+// Derive social counts from the source collections so stale denormalized
+// counters cannot hide likes/comments/views that were successfully saved.
+async function withAccuratePostCounts(items) {
+  if (!items.length) return items;
+  const ids = items.map(item => item._id);
+  const countByPost = async (Model) => {
+    const rows = await Model.aggregate([
+      { $match: { postId: { $in: ids } } },
+      { $group: { _id: "$postId", count: { $sum: 1 } } }
+    ]);
+    return new Map(rows.map(row => [row._id.toString(), row.count]));
+  };
+  const [likes, comments, views] = await Promise.all([
+    countByPost(Like), countByPost(Comment), countByPost(PostView)
+  ]);
+  return items.map(post => {
+    const id = post._id.toString();
+    return {
+      ...post,
+      likesCount: likes.get(id) ?? 0,
+      commentsCount: comments.get(id) ?? 0,
+      viewsCount: views.get(id) ?? 0
+    };
+  });
+}
+
 app.get("/api/posts", async (req, res, next) => {
   try {
     const filter = {};
     if (["TUBE","SNAP","CHATTER","FORUM"].includes(String(req.query.format || "").toUpperCase())) filter.format = String(req.query.format).toUpperCase();
     if (req.query.uid) filter.authorUid = String(req.query.uid).slice(0, 128);
     const items = await Post.find(filter).sort({ createdAt: -1 }).limit(60).lean();
-    return res.json({ items: items.map(p => ({ ...p, id: p._id.toString(), postId: p._id.toString(), uid: p.authorUid })) });
+    const counted = await withAccuratePostCounts(items);
+    return res.json({ items: counted.map(p => ({ ...p, id: p._id.toString(), postId: p._id.toString(), uid: p.authorUid })) });
   } catch (e) { next(e); }
 });
 app.post("/api/posts", requireAuth, async (req, res, next) => {
@@ -461,15 +498,17 @@ app.post("/api/posts/:id/like", requireAuth, async (req, res, next) => {
     const post = await Post.findById(req.params.id);
     if (!post) return res.status(404).json({ error: "Post not found" });
     const result = await Like.updateOne({ userId: req.user._id, postId: post._id }, { $setOnInsert: { userId: req.user._id, postId: post._id } }, { upsert: true });
-    if (result.upsertedCount) await Post.updateOne({ _id: post._id }, { $inc: { likesCount: 1 } });
-    return res.json({ liked: true, likesCount: await Like.countDocuments({ postId: post._id }) });
+    const likesCount = await Like.countDocuments({ postId: post._id });
+    await Post.updateOne({ _id: post._id }, { $set: { likesCount } });
+    return res.json({ liked: true, likesCount });
   } catch (e) { next(e); }
 });
 app.delete("/api/posts/:id/like", requireAuth, async (req, res, next) => {
   try {
     const removed = await Like.findOneAndDelete({ userId: req.user._id, postId: req.params.id });
-    if (removed) await Post.updateOne({ _id: req.params.id, likesCount: { $gt: 0 } }, { $inc: { likesCount: -1 } });
-    return res.json({ liked: false });
+    const likesCount = await Like.countDocuments({ postId: req.params.id });
+    await Post.updateOne({ _id: req.params.id }, { $set: { likesCount } });
+    return res.json({ liked: false, likesCount });
   } catch (e) { next(e); }
 });
 app.post("/api/posts/:id/bookmark", requireAuth, async (req, res, next) => {
@@ -498,8 +537,36 @@ app.post("/api/posts/:id/comments", requireAuth, async (req, res, next) => {
     const post = await Post.findById(req.params.id);
     if (!post) return res.status(404).json({ error: "Post not found" });
     const comment = await Comment.create({ postId: post._id, authorId: req.user._id, authorUid: req.user.firebaseUid || req.user.id, authorName: req.user.name, authorHandle: req.user.handle, authorAvatarUrl: req.user.avatarUrl, parentId: req.body.parentId || null, body });
-    await Post.updateOne({ _id: post._id }, { $inc: { commentsCount: 1 } });
-    return res.status(201).json({ item: { ...comment.toObject(), id: comment.id } });
+    const commentsCount = await Comment.countDocuments({ postId: post._id });
+    await Post.updateOne({ _id: post._id }, { $set: { commentsCount } });
+    return res.status(201).json({ item: { ...comment.toObject(), id: comment.id }, commentsCount });
+  } catch (e) { next(e); }
+});
+app.post("/api/posts/:id/share", requireAuth, async (req, res, next) => {
+  try {
+    const post = await Post.findByIdAndUpdate(req.params.id, { $inc: { sharesCount: 1 } }, { new: true }).select("sharesCount").lean();
+    if (!post) return res.status(404).json({ error: "Post not found" });
+    return res.json({ sharesCount: post.sharesCount });
+  } catch (e) { next(e); }
+});
+app.post("/api/posts/:id/views", requireAuth, async (req, res, next) => {
+  try {
+    const post = await Post.findById(req.params.id).select("_id").lean();
+    if (!post) return res.status(404).json({ error: "Post not found" });
+    let inserted = false;
+    try {
+      const result = await PostView.updateOne(
+        { postId: post._id, userId: req.user._id },
+        { $setOnInsert: { postId: post._id, userId: req.user._id } },
+        { upsert: true }
+      );
+      inserted = result.upsertedCount === 1;
+    } catch (error) {
+      if (error?.code !== 11000) throw error; // concurrent duplicate: already counted
+    }
+    const viewsCount = await PostView.countDocuments({ postId: post._id });
+    await Post.updateOne({ _id: post._id }, { $set: { viewsCount } });
+    return res.json({ viewed: true, viewsCount });
   } catch (e) { next(e); }
 });
 app.post("/api/stories/:id/views", requireAuth, async (req, res, next) => {

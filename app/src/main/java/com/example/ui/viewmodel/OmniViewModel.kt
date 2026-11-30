@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 
@@ -79,6 +80,9 @@ class OmniViewModel @JvmOverloads constructor(
     private val _selectedFilter = MutableStateFlow<PostFormat?>(null)
     private val _activeStory = MutableStateFlow<StoryItem?>(null)
     private val _activeCommentPostId = MutableStateFlow<String?>(null)
+    private var commentPollingJob: Job? = null
+    private val _appForeground = MutableStateFlow(true)
+    private val viewedPostIds = mutableSetOf<String>()
     private val _showCreateModal = MutableStateFlow(false)
     private val _showMediaUploadScreen = MutableStateFlow(false)
     private val _isStoryUploadMode = MutableStateFlow(false)
@@ -119,61 +123,52 @@ class OmniViewModel @JvmOverloads constructor(
                     _userProfile.value = null
                     _userLikedPostIds.value = emptySet()
                     _userBookmarkedPostIds.value = emptySet()
+                    viewedPostIds.clear()
                     sessionManager.updateCachedProfile(null)
                 }
             }
         }
 
-        // Real-time synchronization of user likes & bookmarks for anti-data loss
+        // Restore both interaction sets with one request at a low polling rate.
         viewModelScope.launch {
-            sessionManager.currentUser.collect { firebaseUser ->
-                if (firebaseUser != null) {
-                    launch {
-                        try {
-                            backendRepository.observeUserLikes(firebaseUser.uid).collect { likedSet ->
-                                _userLikedPostIds.value = likedSet
-                                repository.syncUserInteractions(likedSet, _userBookmarkedPostIds.value)
-                            }
-                        } catch (e: Exception) {}
-                    }
-                    launch {
-                        try {
-                            backendRepository.observeUserBookmarks(firebaseUser.uid).collect { bookmarkedSet ->
-                                _userBookmarkedPostIds.value = bookmarkedSet
-                                repository.syncUserInteractions(_userLikedPostIds.value, bookmarkedSet)
-                            }
-                        } catch (e: Exception) {}
-                    }
+            sessionManager.currentUser.collect { user ->
+                if (user != null) launch {
+                    try {
+                        backendRepository.observeUserInteractions { _appForeground.value }.collect { data ->
+                            _userLikedPostIds.value = data.likedPostIds
+                            _userBookmarkedPostIds.value = data.bookmarkedPostIds
+                            repository.syncUserInteractions(data.likedPostIds, data.bookmarkedPostIds)
+                        }
+                    } catch (_: Exception) { }
                 }
             }
         }
 
-        // Poll MongoDB-backed stories through the Bbiso API (Cloudinary media expires after 24 hours).
         viewModelScope.launch {
-            try {
-                backendRepository.observeStories().collect { storyDocs ->
-                    _cloudStories.value = storyDocs.map { it.toStoryItem() }
-                }
-            } catch (_: Exception) {
-                _cloudStories.value = emptyList()
-            }
+            try { backendRepository.observeStories { _appForeground.value }.collect { docs -> _cloudStories.value = docs.map { it.toStoryItem() } } }
+            catch (_: Exception) { }
         }
-
-        // Poll MongoDB-backed posts through the Bbiso API
         viewModelScope.launch {
             try {
-                backendRepository.observePosts(null).collect { postDocs ->
-                    val feedPosts = postDocs.map { doc ->
+                backendRepository.observePosts(null) { _appForeground.value }.collect { docs ->
+                    val previous = _cloudPosts.value.associateBy { it.id }
+                    _cloudPosts.value = docs.map { doc ->
+                        val old = previous[doc.postId]
                         doc.toFeedPost(likedPostIds = _userLikedPostIds.value).copy(
-                            isBookmarked = _userBookmarkedPostIds.value.contains(doc.postId)
+                            isBookmarked = _userBookmarkedPostIds.value.contains(doc.postId),
+                            comments = old?.comments.orEmpty(),
+                            commentsLoadError = old?.commentsLoadError,
+                            commentCount = if (old?.comments?.any { it.id.startsWith("pending_") } == true) maxOf(doc.commentsCount.toInt(), old.commentCount) else doc.commentsCount.toInt(),
+                            likeCount = doc.likesCount.toInt(),
+                            shareCount = doc.sharesCount.toInt(),
+                            repostCount = doc.sharesCount.toInt(),
+                            viewCount = doc.viewsCount
                         )
                     }
-                    _cloudPosts.value = feedPosts
                 }
-            } catch (e: Exception) {
-                // If offline, keep the current UI state
-            }
+            } catch (_: Exception) { /* keep last good feed */ }
         }
+
     }
 
     private data class ExtraState(
@@ -278,17 +273,21 @@ class OmniViewModel @JvmOverloads constructor(
     }
 
     fun onToggleLike(postId: String) {
-        val currentlyLiked = _userLikedPostIds.value.contains(postId)
-        val isLikedNow = !currentlyLiked
-        val updatedSet = if (isLikedNow) _userLikedPostIds.value + postId else _userLikedPostIds.value - postId
-        _userLikedPostIds.value = updatedSet
-
+        val wasLiked = _userLikedPostIds.value.contains(postId)
+        val nextLiked = !wasLiked
+        val oldSet = _userLikedPostIds.value
+        _userLikedPostIds.value = if (nextLiked) oldSet + postId else oldSet - postId
+        _cloudPosts.value = _cloudPosts.value.map { p ->
+            if (p.id == postId) p.copy(isLiked = nextLiked, likeCount = (p.likeCount + if (nextLiked) 1 else -1).coerceAtLeast(0)) else p
+        }
         repository.toggleLike(postId)
         viewModelScope.launch {
-            try {
-                backendRepository.toggleLike(postId, isLikedNow)
-            } catch (e: Exception) {
-                // Handled gracefully
+            if (backendRepository.toggleLike(postId, nextLiked).isFailure) {
+                _userLikedPostIds.value = oldSet
+                _cloudPosts.value = _cloudPosts.value.map { p ->
+                    if (p.id == postId) p.copy(isLiked = wasLiked, likeCount = (p.likeCount + if (wasLiked) 1 else -1).coerceAtLeast(0)) else p
+                }
+                _effects.emit(OmniEffect.ShowToast("Like could not be saved. Please try again."))
             }
         }
     }
@@ -343,18 +342,47 @@ class OmniViewModel @JvmOverloads constructor(
 
     fun openComments(postId: String) {
         _activeCommentPostId.value = postId
-        viewModelScope.launch { refreshPostComments(postId) }
+        commentPollingJob?.cancel()
+        commentPollingJob = viewModelScope.launch {
+            refreshPostComments(postId)
+            while (isActive && _activeCommentPostId.value == postId) {
+                delay(25_000)
+                if (_appForeground.value && _activeCommentPostId.value == postId) refreshPostComments(postId)
+            }
+        }
     }
 
     private suspend fun refreshPostComments(postId: String) {
-        val comments = backendRepository.getComments(postId)
-        _cloudPosts.value = _cloudPosts.value.map { post ->
-            if (post.id == postId) post.copy(comments = comments, commentCount = comments.size) else post
+        val result = backendRepository.getComments(postId)
+        _cloudPosts.value = _cloudPosts.value.map { p ->
+            if (p.id != postId) p else if (result.isSuccess) p.copy(comments = result.getOrThrow(), commentsLoadError = null)
+            else p.copy(commentsLoadError = result.exceptionOrNull()?.localizedMessage ?: "Comments could not load. Check your connection.")
         }
     }
 
     fun closeComments() {
+        commentPollingJob?.cancel()
+        commentPollingJob = null
         _activeCommentPostId.value = null
+    }
+
+    fun onAppForegrounded(foreground: Boolean) { _appForeground.value = foreground }
+
+    fun onPostViewed(postId: String) {
+        if (postId.isBlank() || !viewedPostIds.add(postId)) return
+        viewModelScope.launch {
+            val result = backendRepository.markPostViewed(postId)
+            if (result.isFailure) viewedPostIds.remove(postId)
+            else _cloudPosts.value = _cloudPosts.value.map { p -> if (p.id == postId) p.copy(viewCount = result.getOrThrow()) else p }
+        }
+    }
+
+    fun onSharePost(postId: String) {
+        viewModelScope.launch {
+            backendRepository.recordShare(postId).onSuccess { count ->
+                _cloudPosts.value = _cloudPosts.value.map { p -> if (p.id == postId) p.copy(shareCount = count, repostCount = count) else p }
+            }.onFailure { _effects.emit(OmniEffect.ShowToast("Share count could not sync")) }
+        }
     }
 
     fun openCreateModal() {
@@ -436,13 +464,30 @@ class OmniViewModel @JvmOverloads constructor(
 
     fun submitComment(postId: String, parentId: String?, text: String) {
         if (text.isBlank()) return
-        repository.addComment(postId, parentId, text.trim())
+        val clean = text.trim()
+        val pendingId = "pending_${System.nanoTime()}"
+        val pending = com.example.data.model.Comment(
+            id = pendingId,
+            author = _userProfile.value?.toAppUser() ?: repository.getCurrentUser(),
+            text = clean,
+            timestamp = "Sending…",
+            depth = if (parentId == null) 0 else 1
+        )
+        _cloudPosts.value = _cloudPosts.value.map { p ->
+            if (p.id == postId) p.copy(comments = p.comments + pending, commentCount = p.commentCount + 1, commentsLoadError = null) else p
+        }
         viewModelScope.launch {
-            val saved = backendRepository.createComment(postId, parentId, text.trim())
-            if (saved.isFailure) {
-                _effects.emit(OmniEffect.ShowToast("Comment could not be synced: ${saved.exceptionOrNull()?.localizedMessage ?: "try again"}"))
+            val result = backendRepository.createComment(postId, parentId, clean)
+            if (result.isFailure) {
+                _cloudPosts.value = _cloudPosts.value.map { p ->
+                    if (p.id == postId) p.copy(comments = p.comments.filterNot { it.id == pendingId }, commentCount = (p.commentCount - 1).coerceAtLeast(0)) else p
+                }
+                _effects.emit(OmniEffect.ShowToast("Comment could not be saved. Please try again."))
             } else {
-                refreshPostComments(postId)
+                val saved = result.getOrThrow()
+                _cloudPosts.value = _cloudPosts.value.map { p ->
+                    if (p.id == postId) p.copy(comments = p.comments.map { if (it.id == pendingId) saved else it }, commentsLoadError = null) else p
+                }
             }
         }
     }

@@ -13,6 +13,8 @@ test("Cloudflare Express port includes all existing Bbiso API route groups", () 
     "/api/users/:uid",
     "/api/posts",
     "/api/posts/:id/like",
+    "/api/posts/:id/share",
+    "/api/posts/:id/views",
     "/api/posts/:id/bookmark",
     "/api/posts/:id/comments",
     "/api/stories",
