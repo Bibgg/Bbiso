@@ -549,7 +549,7 @@ app.get("/video/:id", async (req, res, next) => {
     ].join("");
     return res.status(200).send(html);
   } catch (error) { next(error); }
-}
+});
 app.get("/api/posts", async (req, res, next) => {
   try {
     const filter = {};
