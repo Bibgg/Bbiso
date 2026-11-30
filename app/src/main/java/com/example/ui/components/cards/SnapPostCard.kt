@@ -271,9 +271,12 @@ fun SnapPostCard(
                     )
                 }
                 IconButton(onClick = {
-                    val shareText = listOf(post.title, post.body, post.mediaUrls.firstOrNull()).filterNotNull().filter { it.isNotBlank() }.joinToString("\n\n")
+                    val mediaUrl = post.mediaUrls.firstOrNull().orEmpty()
+                    val shareUrl = if (post.isVideo && post.id.isNotBlank()) "https://bbiso-api.bibekgc07.workers.dev/video/" + post.id else mediaUrl
+                    val shareText = listOf(post.title, post.body, shareUrl).filterNotNull().filter { it.isNotBlank() }.joinToString("\n\n")
                     val sendIntent = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, shareText)
-                    context.startActivity(Intent.createChooser(sendIntent, "Share post"))
+                    context.startActivity(Intent.createChooser(sendIntent, "Share on Bbiso"))
+                    shareScope.launch { backend.recordShare(post.id) }
                     shareScope.launch { backend.recordShare(post.id) }
                 }) {
                     Icon(
