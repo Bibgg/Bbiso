@@ -51,7 +51,6 @@ import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import com.example.data.model.StoryItem
 import com.example.ui.components.OmniInlineVideoPlayer
-import com.example.ui.components.audio.AudioSpectrumVisualizer
 import com.example.ui.theme.CyberCyan
 import com.example.ui.theme.DarkBorder
 import com.example.ui.theme.DarkSurfaceMedium
