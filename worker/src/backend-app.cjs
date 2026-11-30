@@ -518,6 +518,25 @@ function escapeHtml(value) {
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '\"': "&quot;", "'": "&#39;"
   })[char]);
 }
+// Lightweight responsive Bbiso web feed served by the same Cloudflare Worker and MongoDB API.
+app.get("/", async (_req, res, next) => {
+  try {
+    const posts = await Post.find({ mediaType: "video", mediaUrl: { $ne: "" } }).sort({ createdAt: -1 }).limit(30).lean();
+    const cards = posts.map(post => {
+      const id = encodeURIComponent(post._id.toString());
+      const title = escapeHtml(post.title || "Bbiso video");
+      const caption = escapeHtml(post.caption || "");
+      const author = escapeHtml(post.authorName || "Bbiso creator");
+      const poster = escapeHtml(post.thumbnailUrl || "");
+      const href = "/video/" + id;
+      return '<a class="card" href="' + href + '">' + (poster ? '<img src="' + poster + '" alt="">' : '<div class="thumb">▶</div>') + '<div class="info"><h2>' + title + '</h2><p>' + caption + '</p><small>By ' + author + '</small></div></a>';
+    }).join("");
+    const html = '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Bbiso · Videos</title><meta name="description" content="Watch and share videos on Bbiso."><style>*{box-sizing:border-box}body{margin:0;background:#080b13;color:#f7f8ff;font:16px system-ui,sans-serif}.wrap{max-width:1100px;margin:auto;padding:24px}.brand{font-size:28px;font-weight:900;color:#7cecff}.sub{color:#a8b1c5;margin:6px 0 24px}.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:18px}.card{overflow:hidden;border:1px solid #293247;border-radius:16px;background:#111827;color:inherit;text-decoration:none}.card img,.thumb{width:100%;aspect-ratio:16/9;object-fit:cover;background:#05070b}.thumb{display:grid;place-items:center;color:#7cecff;font-size:38px}.info{padding:12px}.info h2{font-size:17px;margin:0 0 8px}.info p{color:#a8b1c5;margin:0 0 8px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.info small{color:#7cecff}.empty{color:#a8b1c5;padding:24px;border:1px dashed #39445a;border-radius:16px}</style></head><body><main class="wrap"><div class="brand">Bbiso</div><p class="sub">Videos, creators and stories — all in one place.</p>' + (cards ? '<section class="grid">' + cards + '</section>' : '<div class="empty">No public videos yet. Videos shared on Bbiso will appear here.</div>') + '</main></body></html>';
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.setHeader("Content-Security-Policy", "default-src 'self' https: data:; img-src https: data:; style-src 'unsafe-inline' https:;");
+    return res.status(200).send(html);
+  } catch (error) { next(error); }
+});
 // Shareable video landing page: shared messages contain a Bbiso URL, not a Cloudinary URL.
 app.get("/video/:id", async (req, res, next) => {
   try {
