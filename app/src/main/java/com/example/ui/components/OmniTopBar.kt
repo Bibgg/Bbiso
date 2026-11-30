@@ -38,7 +38,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.PostFormat
-import com.example.ui.components.audio.InteractiveSoundPill
 import com.example.ui.theme.CyberCyan
 import com.example.ui.theme.DarkBorder
 import com.example.ui.theme.DarkSurfaceLow
@@ -55,7 +54,6 @@ fun OmniTopBar(
     selectedFilter: PostFormat?,
     onFilterSelected: (PostFormat?) -> Unit,
     showFilterChips: Boolean = true,
-    onOpenSoundLab: () -> Unit = {},
     userProfile: com.example.data.model.UserProfile? = null,
     isLoggedIn: Boolean = false,
     onOpenAuth: () -> Unit = {},
@@ -108,17 +106,11 @@ fun OmniTopBar(
                 )
             }
 
-            // Right icons (Sound Lab Pill + Auth Profile Button + Direct Messages)
+            // Right icons (Auth Profile Button + Direct Messages)
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                InteractiveSoundPill(
-                    isPlaying = true,
-                    presetName = "Dolby 3D",
-                    onClick = onOpenSoundLab
-                )
-
                 // If guest, show Sign In button
                 if (!isLoggedIn) {
                     Box(
