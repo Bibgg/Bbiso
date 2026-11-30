@@ -53,7 +53,7 @@ fun HomeScreen(
     onPostViewed: (String) -> Unit = {}
 ) {
     val filteredPosts = if (selectedFilter != null) {
-        posts.filter { it.format == selectedFilter }
+        posts.filter { it.format == selectedFilter || (selectedFilter == PostFormat.TUBE && it.isVideo) }
     } else {
         posts
     }
@@ -109,11 +109,11 @@ fun HomeScreen(
 
         // Interleaved Cards
         items(filteredPosts, key = { it.id }) { post ->
-            if (post.format != PostFormat.TUBE) {
+            if (!post.isVideo && post.format != PostFormat.TUBE) {
                 LaunchedEffect(post.id) { onPostViewed(post.id) }
             }
-            when (post.format) {
-                PostFormat.TUBE -> TubePostCard(
+            when {
+                post.format == PostFormat.TUBE || post.isVideo -> TubePostCard(
                     post = post,
                     onLikeClick = { onLikeClick(post.id) },
                     onCommentClick = { onCommentClick(post.id) },
@@ -122,20 +122,20 @@ fun HomeScreen(
                     onMuteToggle = { onMuteToggle(post.id) },
                     onPlaybackStarted = { onPostViewed(post.id) }
                 )
-                PostFormat.SNAP -> SnapPostCard(
+                post.format == PostFormat.SNAP -> SnapPostCard(
                     post = post,
                     onLikeClick = { onLikeClick(post.id) },
                     onCommentClick = { onCommentClick(post.id) },
                     onBookmarkClick = { onBookmarkClick(post.id) },                    onAuthorClick = { onAuthorClick(post.author.id) }
                 )
-                PostFormat.CHATTER -> ChatterPostCard(
+                post.format == PostFormat.CHATTER -> ChatterPostCard(
                     post = post,
                     onLikeClick = { onLikeClick(post.id) },
                     onCommentClick = { onCommentClick(post.id) },
                     onRepostClick = { onRepostClick(post.id) },
                     onBookmarkClick = { onBookmarkClick(post.id) },                    onAuthorClick = { onAuthorClick(post.author.id) }
                 )
-                PostFormat.FORUM -> ForumPostCard(
+                post.format == PostFormat.FORUM -> ForumPostCard(
                     post = post,
                     onVote = { dir -> onVoteClick(post.id, dir) },
                     onCommentClick = { onCommentClick(post.id) },
