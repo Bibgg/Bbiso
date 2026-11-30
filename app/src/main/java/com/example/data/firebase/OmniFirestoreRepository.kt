@@ -218,25 +218,40 @@ class OmniFirestoreRepository(
      */
     suspend fun toggleLike(postId: String, isLikedNow: Boolean): Result<Unit> {
         val uid = auth.currentUser?.uid
-        val docRef = db.collection("posts").document(postId)
+            ?: return Result.failure(IllegalStateException("Sign in to save a like"))
+        val postRef = db.collection("posts").document(postId)
+        val userLikeRef = db.collection("users").document(uid).collection("likes").document(postId)
         return try {
-            val delta = if (isLikedNow) 1L else -1L
-            docRef.update("likesCount", FieldValue.increment(delta)).await()
-
-            // Anti-data loss backup under user's permanent UID
-            if (uid != null) {
-                val userLikeRef = db.collection("users").document(uid).collection("likes").document(postId)
-                if (isLikedNow) {
-                    userLikeRef.set(mapOf("postId" to postId, "likedAt" to FieldValue.serverTimestamp())).await()
-                } else {
-                    userLikeRef.delete().await()
+            // Update the post counter and the user's durable like record atomically.
+            // This prevents a counter update from succeeding while the like backup fails.
+            db.runTransaction { transaction ->
+                val postSnapshot = transaction.get(postRef)
+                val likeSnapshot = transaction.get(userLikeRef)
+                if (!postSnapshot.exists()) {
+                    throw IllegalStateException("Post no longer exists")
                 }
-            }
+
+                val alreadyLiked = likeSnapshot.exists()
+                if (alreadyLiked != isLikedNow) {
+                    val currentCount = postSnapshot.getLong("likesCount") ?: 0L
+                    val nextCount = if (isLikedNow) currentCount + 1L else (currentCount - 1L).coerceAtLeast(0L)
+                    transaction.update(postRef, "likesCount", nextCount)
+                    if (isLikedNow) {
+                        transaction.set(
+                            userLikeRef,
+                            mapOf("postId" to postId, "likedAt" to FieldValue.serverTimestamp())
+                        )
+                    } else {
+                        transaction.delete(userLikeRef)
+                    }
+                }
+                Unit
+            }.await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.UPDATE, docRef.path)
+            handleFirestoreError(e, OperationType.UPDATE, postRef.path)
             Result.failure(e)
         }
     }
