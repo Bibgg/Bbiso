@@ -377,6 +377,24 @@ function Feed({posts,me,onLike,onComments,onShare,onProfile,onBookmark}) {
   return <div className="feed">{posts.map(p=><article className="post-card" key={p.id}><div className="post-head"><button className="plain-user" onClick={()=>onProfile(p.uid)}>{avatar(p.authorAvatarUrl,p.authorName)}<span><b>{p.authorName||"Bbiso creator"}</b><small>@{p.authorHandle||"creator"} · {date(p.createdAt)}</small></span></button><button className="icon-btn"><MoreHorizontal/></button></div>{p.title&&<h3>{p.title}</h3>}{p.caption&&<p className="post-caption">{p.caption}</p>}{p.mediaUrl&&<div className="post-media">{p.mediaType==="video"?<video src={p.mediaUrl} poster={p.thumbnailUrl||undefined} controls playsInline preload="metadata"/>:<img src={p.mediaUrl} alt={p.caption||"Bbiso post"}/>}</div>}<div className="post-stats"><span><Heart size={14}/> {fmt(p.likesCount)}</span><span><MessageSquare size={14}/> {fmt(p.commentsCount)}</span><span><Eye size={14}/> {fmt(p.viewsCount)}</span></div><div className="post-actions"><button className={p.__liked?"liked":""} onClick={()=>onLike(p)}><Heart size={18} fill={p.__liked?"currentColor":"none"}/> Like</button><button onClick={()=>onComments(p)}><MessageCircle size={18}/> Comment</button><button onClick={()=>onShare(p)}><Share2 size={18}/> Share</button><button className={p.__bookmarked?"saved":""} onClick={()=>onBookmark(p)}><Bookmark size={18} fill={p.__bookmarked?"currentColor":"none"}/></button></div></article>)}</div>;
 }
 
+
+function KPlayer({src,poster}) {
+  const videoRef=useRef(null);
+  const [speed,setSpeed]=useState("1");
+  const [visualizer,setVisualizer]=useState(false);
+  const [rotationLocked,setRotationLocked]=useState(false);
+  const setRate=value=>{setSpeed(value);if(videoRef.current)videoRef.current.playbackRate=Number(value);};
+  async function fullscreen(){
+    const el=videoRef.current;
+    try {
+      if(!document.fullscreenElement){await el?.requestFullscreen?.();if(screen.orientation?.lock){await screen.orientation.lock("landscape");setRotationLocked(true);}}
+      else {await document.exitFullscreen();screen.orientation?.unlock?.();setRotationLocked(false);}
+    } catch { if(el?.requestFullscreen) await el.requestFullscreen().catch(()=>{}); }
+  }
+  async function pip(){try{if(document.pictureInPictureElement)await document.exitPictureInPicture();else await videoRef.current?.requestPictureInPicture();}catch{}}
+  return <div className="kplayer"><video ref={videoRef} src={src} poster={poster} controls playsInline preload="metadata"/><div className="kplayer-tools"><span><Play size={13}/> K PLAYER</span><select aria-label="Playback speed" value={speed} onChange={e=>setRate(e.target.value)}>{["0.5","0.75","1","1.25","1.5","2"].map(x=><option key={x} value={x}>{x}x</option>)}</select><button onClick={pip} title="Picture in picture">PiP</button><button onClick={fullscreen} title={rotationLocked?"Unlock rotation":"Fullscreen / landscape"}>{rotationLocked?"Unlock":"Full screen"}</button></div></div>;
+}
+
 function ReplyBox({item,session,onDone}) {
   const [text,setText]=useState("");
   return <div className="reply-box"><input value={text} onChange={e=>setText(e.target.value)} placeholder="Write a reply…"/><button onClick={async()=>{if(!text.trim())return;try{await api("/api/forum/"+item.id+"/replies",{method:"POST",token:session,body:{body:text}});setText("");onDone();}catch(e){alert(e.message)}}}>Reply</button></div>;
