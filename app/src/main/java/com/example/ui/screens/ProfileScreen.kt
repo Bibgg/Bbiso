@@ -25,6 +25,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -261,13 +263,31 @@ fun ProfileScreen(
                             )
                             ProfileStatColumn(
                                 count = formatCount(uiState.followCounts.followers),
-                                label = "Followers"
+                                label = "Followers",
+                                onClick = { viewModel.openFollowList("followers") }
                             )
                             ProfileStatColumn(
                                 count = formatCount(uiState.followCounts.following),
-                                label = "Following"
+                                label = "Following",
+                                onClick = { viewModel.openFollowList("following") }
                             )
                         }
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Default.Visibility, contentDescription = null, tint = CyberCyan, modifier = Modifier.size(15.dp))
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = "Profile views: ${formatCount(uiState.userProfile.profile_views_count)}",
+                            color = TextSecondary,
+                            fontSize = 12.sp,
+                            modifier = Modifier.testTag("profile_views_count")
+                        )
                     }
 
                     Spacer(modifier = Modifier.height(14.dp))
@@ -531,17 +551,71 @@ fun ProfileScreen(
             }
         }
 
+        if (uiState.followListType != null) {
+            AlertDialog(
+                onDismissRequest = { viewModel.closeFollowList() },
+                title = { Text(if (uiState.followListType == "followers") "Followers" else "Following") },
+                text = {
+                    when {
+                        uiState.isLoadingFollowList -> Box(
+                            modifier = Modifier.fillMaxWidth().height(120.dp),
+                            contentAlignment = Alignment.Center
+                        ) { CircularProgressIndicator(color = CyberCyan) }
+                        uiState.followListError != null -> Text(
+                            uiState.followListError,
+                            color = TextSecondary,
+                            modifier = Modifier.padding(vertical = 20.dp)
+                        )
+                        else -> LazyColumn(modifier = Modifier.height(320.dp)) {
+                            items(uiState.followUsers, key = { it.uid }) { person ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    UserAvatar(
+                                        imageUrl = person.avatar_url,
+                                        name = person.getEffectiveDisplayName(),
+                                        size = 42.dp
+                                    )
+                                    Column(modifier = Modifier.weight(1f).padding(start = 10.dp)) {
+                                        Text(person.getEffectiveDisplayName(), color = TextPrimary, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                        Text("@${person.username.removePrefix("@")}", color = TextSecondary, fontSize = 12.sp, maxLines = 1)
+                                    }
+                                    OutlinedButton(
+                                        onClick = { viewModel.toggleFollowFromList(person) },
+                                        modifier = Modifier.height(36.dp),
+                                        contentPadding = PaddingValues(horizontal = 10.dp)
+                                    ) {
+                                        Text(
+                                            if (person.is_following) "Following" else if (uiState.followListType == "followers") "Follow Back" else "Follow",
+                                            fontSize = 11.sp
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    Button(onClick = { viewModel.closeFollowList() }) { Text("Done") }
+                }
+            )
+        }
+
     }
 }
 
 @Composable
 private fun ProfileStatColumn(
     count: String,
-    label: String
+    label: String,
+    onClick: (() -> Unit)? = null
 ) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.padding(horizontal = 4.dp)
+        modifier = Modifier
+            .padding(horizontal = 4.dp)
+            .clickable(enabled = onClick != null) { onClick?.invoke() }
     ) {
         Text(
             text = count,

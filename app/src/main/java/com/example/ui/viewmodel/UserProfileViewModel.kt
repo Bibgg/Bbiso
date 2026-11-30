@@ -73,6 +73,9 @@ class UserProfileViewModel(application: Application, private val uid: String) : 
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UserProfileUiState())
 
     init {
+        if (social.currentUid != null && social.currentUid != uid) {
+            viewModelScope.launch { social.recordProfileView(uid) }
+        }
         viewModelScope.launch {
             social.observeIsFollowing(uid).collect { following ->
                 follow.value = follow.value.copy(isFollowing = following)

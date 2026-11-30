@@ -14,6 +14,8 @@ data class UserProfile(
     val phone_number: String = "",
     val phone_or_email: String = "",
     val private_account: Boolean = false,
+    val profile_views_count: Long = 0L,
+    val is_following: Boolean = false,
     val created_at: Date? = null,
     val updated_at: Date? = null
 ) {
@@ -91,6 +93,9 @@ data class OmniPostDocument(
             title = title.ifBlank { null },
             body = caption,
             mediaUrls = if (mediaUrl.isNotBlank()) listOf(mediaUrl) else emptyList(),
+            isVideo = mediaType.equals("video", ignoreCase = true) || parsedFormat == PostFormat.TUBE,
+            thumbnailUrl = thumbnailUrl,
+            videoDuration = durationSeconds?.takeIf { it > 0.0 }?.let { "${it.toInt()}s" },
             tags = tags,
             likeCount = likesCount.toInt(),
             commentCount = commentsCount.toInt(),

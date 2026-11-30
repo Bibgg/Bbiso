@@ -183,7 +183,7 @@ fun TubePostCard(
             ) {
                 OmniInlineVideoPlayer(
                     videoUrl = post.mediaUrls.firstOrNull(),
-                    thumbnailUrl = post.mediaUrls.firstOrNull(),
+                    thumbnailUrl = post.thumbnailUrl.ifBlank { null },
                     isPlaying = post.isPlaying,
                     isMuted = post.isMuted,
                     onTogglePlay = onPlayToggle,

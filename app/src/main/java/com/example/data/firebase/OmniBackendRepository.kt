@@ -61,7 +61,8 @@ class OmniBackendRepository(private val context: Context) {
         bio = json.optString("bio"),
         phone_number = json.optString("phoneNumber"),
         phone_or_email = json.optString("email"),
-        private_account = json.optBoolean("privateAccount", false)
+        private_account = json.optBoolean("privateAccount", false),
+        profile_views_count = json.optLong("profileViewsCount")
     )
 
     private fun post(json: JSONObject): OmniPostDocument = OmniPostDocument(
