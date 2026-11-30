@@ -716,8 +716,16 @@ app.post("/api/stories/:id/views", requireAuth, async (req, res, next) => {
 });
 app.get("/api/chats", requireAuth, async (req, res, next) => {
   try {
-    const items = await Chat.find({ participants: req.user._id }).sort({ updatedAt: -1 }).limit(100).lean();
-    return res.json({ items: items.map(c => ({ ...c, id: c._id.toString(), chatId: c._id.toString() })) });
+    const items = await Chat.find({ participants: req.user._id }).populate("participants", "name handle avatarUrl firebaseUid").sort({ updatedAt: -1 }).limit(100).lean();
+    return res.json({ items: items.map(c => {
+      const other = (c.participants || []).find(person => String(person._id) !== String(req.user._id));
+      return {
+        ...c,
+        participants: c.participantUids,
+        otherUser: other ? { id: String(other._id), uid: other.firebaseUid || String(other._id), name: other.name, handle: other.handle, avatarUrl: other.avatarUrl } : null,
+        id: c._id.toString(), chatId: c._id.toString()
+      };
+    }) });
   } catch (e) { next(e); }
 });
 app.post("/api/chats", requireAuth, async (req, res, next) => {
@@ -847,6 +855,7 @@ app.post("/api/forum/:id/replies", requireAuth, async (req, res, next) => {
       const exists = await ForumPost.exists({ _id: req.params.id });
       return res.status(exists ? 409 : 404).json({ error: exists ? "This discussion has reached its 100-reply limit" : "Forum post not found" });
     }
+    await createNotification({ recipientId: post.authorId, actor: req.user, type: "forum_reply", text: "replied to your discussion", entityId: post.id });
     res.status(201).json({ item: post });
   } catch (e) { next(e); }
 });
