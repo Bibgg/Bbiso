@@ -50,7 +50,8 @@ fun HomeScreen(
     onMuteToggle: (String) -> Unit,
     modifier: Modifier = Modifier,
     onAuthorClick: (String) -> Unit = {},
-    onPostViewed: (String) -> Unit = {}
+    onPostViewed: (String) -> Unit = {},
+    onOpenKPlayer: (String) -> Unit = {}
 ) {
     val filteredPosts = if (selectedFilter != null) {
         posts.filter { it.format == selectedFilter || (selectedFilter == PostFormat.TUBE && it.isVideo) }
@@ -120,7 +121,8 @@ fun HomeScreen(
                     onBookmarkClick = { onBookmarkClick(post.id) },                    onAuthorClick = { onAuthorClick(post.author.id) },
                     onPlayToggle = { onPlayToggle(post.id) },
                     onMuteToggle = { onMuteToggle(post.id) },
-                    onPlaybackStarted = { onPostViewed(post.id) }
+                    onPlaybackStarted = { onPostViewed(post.id) },
+                    onOpenKPlayer = onOpenKPlayer
                 )
                 post.format == PostFormat.SNAP -> SnapPostCard(
                     post = post,
