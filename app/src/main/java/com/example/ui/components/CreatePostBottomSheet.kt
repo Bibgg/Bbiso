@@ -75,7 +75,7 @@ fun CreatePostBottomSheet(
     communities: List<Community>,
     onDismiss: () -> Unit,
     onSubmit: (PostFormat, String?, String, List<String>, Community?, List<String>) -> Unit,
-    onOpenStudioMediaUpload: () -> Unit = {},
+    onOpenStudioMediaUpload: (PostFormat) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -305,7 +305,7 @@ fun CreatePostBottomSheet(
                             .background(DarkSurfaceMedium)
                             .clickable {
                                 onDismiss()
-                                onOpenStudioMediaUpload()
+                                onOpenStudioMediaUpload(selectedFormat)
                             }
                             .padding(12.dp)
                     ) {
