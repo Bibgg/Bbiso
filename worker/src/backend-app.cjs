@@ -513,6 +513,43 @@ async function withAccuratePostCounts(items) {
   });
 }
 
+function escapeHtml(value) {
+  return String(value ?? "").replace(/[&<>\"']/g, char => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '\"': "&quot;", "'": "&#39;"
+  })[char]);
+}
+// Shareable video landing page: shared messages contain a Bbiso URL, not a Cloudinary URL.
+app.get("/video/:id", async (req, res, next) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).send("Video not found");
+    const post = await Post.findById(req.params.id).lean();
+    if (!post || post.mediaType !== "video" || !post.mediaUrl) return res.status(404).send("Video not found");
+    const shareUrl = "https://bbiso-api.bibekgc07.workers.dev/video/" + encodeURIComponent(post._id.toString());
+    const title = escapeHtml(post.title || "Watch this video on Bbiso");
+    const description = escapeHtml(post.caption || "Watch and share videos on Bbiso.");
+    const videoUrl = escapeHtml(post.mediaUrl);
+    const poster = escapeHtml(post.thumbnailUrl || "");
+    const author = escapeHtml(post.authorName || "Bbiso creator");
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.setHeader("X-Robots-Tag", "index, follow");
+    res.setHeader("Content-Security-Policy", "default-src 'self' https: data: blob:; media-src https:; img-src https: data:; style-src 'unsafe-inline' https:; script-src 'unsafe-inline' https:;");
+    const html = [
+      '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">',
+      '<title>' + title + ' · Bbiso</title><meta name="description" content="' + description + '">',
+      '<link rel="canonical" href="' + shareUrl + '"><meta property="og:type" content="video.other"><meta property="og:site_name" content="Bbiso">',
+      '<meta property="og:title" content="' + title + '"><meta property="og:description" content="' + description + '"><meta property="og:url" content="' + shareUrl + '">',
+      '<meta property="og:video" content="' + videoUrl + '"><meta property="og:video:secure_url" content="' + videoUrl + '"><meta property="og:video:type" content="video/mp4">',
+      '<meta property="og:image" content="' + (poster || videoUrl) + '"><meta name="twitter:card" content="player"><meta name="twitter:title" content="' + title + '">',
+      '<meta name="twitter:description" content="' + description + '"><meta name="twitter:player" content="' + shareUrl + '">',
+      '<style>*{box-sizing:border-box}body{margin:0;background:#080b13;color:#f7f8ff;font:16px system-ui,sans-serif}.wrap{max-width:900px;margin:auto;padding:24px}.brand{font-size:24px;font-weight:800;color:#7cecff}.video{width:100%;max-height:75vh;background:#000;border-radius:18px;display:block}.meta{padding:16px 2px}.muted{color:#a8b1c5}.actions{display:flex;gap:12px;flex-wrap:wrap;margin-top:16px}a,button{border:0;border-radius:12px;padding:12px 18px;background:#8b5cf6;color:white;text-decoration:none;font-weight:700;cursor:pointer}.secondary{background:#20283a}</style></head>',
+      '<body><main class="wrap"><div class="brand">Bbiso</div><section class="meta"><h1>' + title + '</h1><p class="muted">By ' + author + '</p><p>' + description + '</p></section>',
+      '<video class="video" controls playsinline preload="metadata"' + (poster ? ' poster="' + poster + '"' : '') + '><source src="' + videoUrl + '" type="video/mp4">Your browser does not support video playback.</video>',
+      '<div class="actions"><a href="' + shareUrl + '">Open on Bbiso</a><button class="secondary" onclick="if(navigator.share){navigator.share({title:document.title,url:location.href})}else{navigator.clipboard.writeText(location.href).then(()=>alert(\'Link copied\'))}">Share video</button></div>',
+      '<p class="muted">Watch videos and discover creators on Bbiso.</p></main></body></html>'
+    ].join("");
+    return res.status(200).send(html);
+  } catch (error) { next(error); }
+}
 app.get("/api/posts", async (req, res, next) => {
   try {
     const filter = {};
