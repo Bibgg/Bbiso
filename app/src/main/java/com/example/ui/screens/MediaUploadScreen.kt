@@ -178,10 +178,11 @@ fun MediaUploadScreen(
         }
     }
 
-    // Open the native Android media picker immediately when Upload is tapped.
-    LaunchedEffect(Unit) {
+    // Launch only the media type selected in Creation Studio (Snap, Tube, or Story).
+    // Plus itself never opens the gallery; the user must choose an uploader first.
+    LaunchedEffect(initialCategory) {
         mediaPickerLauncher.launch(
-            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
+            PickVisualMediaRequest(initialCategory.visualMediaType)
         )
     }
 
