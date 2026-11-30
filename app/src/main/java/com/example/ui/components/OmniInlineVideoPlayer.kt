@@ -68,7 +68,6 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
-import com.example.ui.components.audio.AudioSpectrumVisualizer
 import com.example.ui.theme.CyberCyan
 import com.example.ui.theme.NeonPurple
 import com.example.ui.theme.OledBlack
@@ -414,24 +413,14 @@ fun OmniInlineVideoPlayer(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
-                    if (!isMuted && isPlaying) {
-                        AudioSpectrumVisualizer(
-                            isPlaying = true,
-                            barCount = 3,
-                            maxHeight = 13.dp,
-                            barWidth = 2.5.dp,
-                            spacing = 1.5.dp
-                        )
-                    } else {
-                        Icon(
-                            imageVector = if (isMuted) Icons.Default.VolumeOff else Icons.Default.VolumeUp,
-                            contentDescription = if (isMuted) "Unmute Audio" else "Mute Audio",
-                            tint = if (isMuted) Color.White else OledBlack,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
+                    Icon(
+                        imageVector = if (isMuted) Icons.Default.VolumeOff else Icons.Default.VolumeUp,
+                        contentDescription = if (isMuted) "Unmute Audio" else "Mute Audio",
+                        tint = if (isMuted) Color.White else OledBlack,
+                        modifier = Modifier.size(16.dp)
+                    )
                     Text(
-                        text = if (isMuted) "Muted" else "Dolby Sound",
+                        text = if (isMuted) "Muted" else "Sound On",
                         color = if (isMuted) Color.White else OledBlack,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold
