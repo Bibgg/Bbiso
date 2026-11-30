@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main, feature/google-auth-only-mongodb-migration]
+    branches: [main, feature/google-auth-only-mongodb-migration, feature/comments-likes-share-views]
   workflow_dispatch:
 
 permissions:
