@@ -81,6 +81,7 @@ class MainActivity : ComponentActivity() {
                 var isTubeControlsVisible by remember { mutableStateOf(true) }
                 var showCreationStudio by rememberSaveable { mutableStateOf(false) }
                 var selectedUploadCategory by remember { mutableStateOf(UploadCategory.TUBE) }
+                var selectedComposerFormat by remember { mutableStateOf(com.example.data.model.PostFormat.CHATTER) }
 
                 LaunchedEffect(Unit) {
                     viewModel.authRepository.attemptAutoSignIn()
@@ -277,10 +278,12 @@ class MainActivity : ComponentActivity() {
                         },
                         onChat = {
                             showCreationStudio = false
+                            selectedComposerFormat = com.example.data.model.PostFormat.CHATTER
                             viewModel.openCreateModal()
                         },
                         onForum = {
                             showCreationStudio = false
+                            selectedComposerFormat = com.example.data.model.PostFormat.FORUM
                             viewModel.openCreateModal()
                         }
                     )
@@ -294,6 +297,7 @@ class MainActivity : ComponentActivity() {
                         onSubmit = { format, title, body, mediaUrls, community, tags ->
                             viewModel.createNewPost(format, title, body, mediaUrls, community, tags)
                         },
+                        initialFormat = selectedComposerFormat,
                         onOpenStudioMediaUpload = { format ->
                             selectedUploadCategory = if (format == com.example.data.model.PostFormat.SNAP) UploadCategory.SNAP else UploadCategory.TUBE
                             viewModel.closeCreateModal()
