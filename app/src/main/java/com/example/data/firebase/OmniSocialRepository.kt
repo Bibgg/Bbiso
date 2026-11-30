@@ -30,7 +30,9 @@ class OmniSocialRepository(context: Context) {
         dob = j.optString("dob"),
         phone_number = j.optString("phoneNumber"),
         phone_or_email = j.optString("email"),
-        private_account = j.optBoolean("privateAccount", false)
+        private_account = j.optBoolean("privateAccount", false),
+        profile_views_count = j.optLong("profileViewsCount"),
+        is_following = j.optBoolean("isFollowing")
     )
 
     fun observeProfile(uid: String, isForeground: () -> Boolean = { true }): Flow<UserProfile?> {
@@ -72,6 +74,20 @@ class OmniSocialRepository(context: Context) {
                 delay(15_000)
             }
         }
+    }
+
+    suspend fun getFollowUsers(uid: String, type: String): List<UserProfile> {
+        if (uid.isBlank() || type !in setOf("followers", "following")) return emptyList()
+        return try {
+            val items = api.request("/api/users/$uid/$type?limit=100").optJSONArray("items")
+            if (items == null) emptyList() else (0 until items.length()).mapNotNull { items.optJSONObject(it)?.let(::toProfile) }
+        } catch (e: CancellationException) { throw e } catch (_: Exception) { emptyList() }
+    }
+
+    suspend fun recordProfileView(uid: String): Long? {
+        if (uid.isBlank() || uid == currentUid) return null
+        return try { api.request("/api/users/$uid/views", "POST").optLong("profileViewsCount") }
+        catch (e: CancellationException) { throw e } catch (_: Exception) { null }
     }
 
     suspend fun getFollowCounts(uid: String): FollowCounts {
