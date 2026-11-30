@@ -50,7 +50,6 @@ data class OmniUiState(
     val showCreateModal: Boolean = false,
     val showMediaUploadScreen: Boolean = false,
     val isStoryUploadMode: Boolean = false,
-    val showSoundLab: Boolean = false,
     val showAuthScreen: Boolean = false,
     val showSettingsScreen: Boolean = false,
     val currentUser: User? = null,
@@ -86,7 +85,6 @@ class OmniViewModel @JvmOverloads constructor(
     private val _showCreateModal = MutableStateFlow(false)
     private val _showMediaUploadScreen = MutableStateFlow(false)
     private val _isStoryUploadMode = MutableStateFlow(false)
-    private val _showSoundLab = MutableStateFlow(false)
     private val _showAuthScreen = MutableStateFlow(false)
     private val _showSettingsScreen = MutableStateFlow(false)
     private val _forumSort = MutableStateFlow("Hot")
@@ -179,7 +177,6 @@ class OmniViewModel @JvmOverloads constructor(
         val showCreate: Boolean,
         val showMediaUpload: Boolean,
         val isStoryUploadMode: Boolean,
-        val showSoundLab: Boolean,
         val showAuth: Boolean,
         val showSettings: Boolean,
         val userProfile: UserProfile?,
@@ -193,8 +190,8 @@ class OmniViewModel @JvmOverloads constructor(
         combine(_activeStory, _activeCommentPostId, _showCreateModal, _showMediaUploadScreen, _isStoryUploadMode) { story, commentId, showCreate, showMedia, storyMode ->
             listOf(story, commentId, showCreate, showMedia, storyMode)
         },
-        combine(_showSoundLab, _showAuthScreen, _showSettingsScreen, _userProfile, sessionManager.isLoggedIn) { showLab, showAuth, showSettings, profile, loggedIn ->
-            listOf(showLab, showAuth, showSettings, profile, loggedIn)
+        combine(_showAuthScreen, _showSettingsScreen, _userProfile, sessionManager.isLoggedIn) { showAuth, showSettings, profile, loggedIn ->
+            listOf(showAuth, showSettings, profile, loggedIn)
         },
         combine(_isUploadingMedia, _uploadProgressPercent, _forumSort) { isUploading, percent, sort ->
             listOf(isUploading, percent, sort)
@@ -206,11 +203,10 @@ class OmniViewModel @JvmOverloads constructor(
             showCreate = group1[2] as Boolean,
             showMediaUpload = group1[3] as Boolean,
             isStoryUploadMode = group1[4] as Boolean,
-            showSoundLab = group2[0] as Boolean,
-            showAuth = group2[1] as Boolean,
-            showSettings = group2[2] as Boolean,
-            userProfile = group2[3] as? UserProfile,
-            isLoggedIn = group2[4] as Boolean,
+            showAuth = group2[0] as Boolean,
+            showSettings = group2[1] as Boolean,
+            userProfile = group2[2] as? UserProfile,
+            isLoggedIn = group2[3] as Boolean,
             isUploading = group3[0] as Boolean,
             uploadPercent = group3[1] as? Int,
             sort = group3[2] as String
@@ -246,7 +242,6 @@ class OmniViewModel @JvmOverloads constructor(
             showCreateModal = extra.showCreate,
             showMediaUploadScreen = extra.showMediaUpload,
             isStoryUploadMode = extra.isStoryUploadMode,
-            showSoundLab = extra.showSoundLab,
             showAuthScreen = extra.showAuth,
             showSettingsScreen = extra.showSettings,
             currentUser = effectiveUser,
@@ -420,14 +415,6 @@ class OmniViewModel @JvmOverloads constructor(
     fun closeMediaUploadScreen() {
         _showMediaUploadScreen.value = false
         _isStoryUploadMode.value = false
-    }
-
-    fun openSoundLab() {
-        _showSoundLab.value = true
-    }
-
-    fun closeSoundLab() {
-        _showSoundLab.value = false
     }
 
     fun openAuthScreen() {
