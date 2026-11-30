@@ -3,7 +3,7 @@ name: Cloudflare Worker
 
 on:
   push:
-    branches: [main, feature/google-auth-only-mongodb-migration]
+    branches: [main, feature/google-auth-only-mongodb-migration, feature/bbiso-kplayer-video-player]
     paths: ["worker/**", ".github/workflows/worker.yml"]
   pull_request:
     branches: [main, feature/google-auth-only-mongodb-migration]
