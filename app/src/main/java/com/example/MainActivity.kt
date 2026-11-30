@@ -43,14 +43,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.audio.OmniGreetingEngine
 import com.example.ui.components.CommentsBottomSheet
 import com.example.ui.components.CreatePostBottomSheet
 import com.example.ui.components.CreationStudioSheet
 import com.example.ui.components.OmniBottomBar
 import com.example.ui.components.OmniTopBar
 import com.example.ui.components.StoryViewerDialog
-import com.example.ui.components.audio.OmniSoundLabSheet
 import com.example.ui.components.auth.AuthScreen
 import com.example.ui.screens.ChatterScreen
 import com.example.ui.screens.ForumScreen
@@ -92,7 +90,6 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
 
         // Launch dynamic welcome experience (Harmonic Chime + Voice Greeting)
-        OmniGreetingEngine.onAppLaunch(applicationContext)
 
         setContent {
             OmniBoxTheme {
@@ -168,7 +165,6 @@ class MainActivity : ComponentActivity() {
                                 selectedFilter = uiState.selectedFilter,
                                 onFilterSelected = { filter -> viewModel.onFilterSelected(filter) },
                                 showFilterChips = uiState.activeTab == OmniTab.HOME,
-                                onOpenSoundLab = { viewModel.openSoundLab() },
                                 userProfile = uiState.userProfile,
                                 isLoggedIn = uiState.isLoggedIn,
                                 onOpenAuth = { viewModel.openAuthScreen() },
@@ -365,13 +361,6 @@ class MainActivity : ComponentActivity() {
                     )
                 }
 
-                // Dolby Cinema Sound Lab & Welcome Greeting Sheet
-                if (uiState.showSoundLab) {
-                    OmniSoundLabSheet(
-                        onDismiss = { viewModel.closeSoundLab() }
-                    )
-                }
-
                 if (showPeopleSearch) {
                     PeopleSearchSheet(
                         onDismiss = { showPeopleSearch = false },
@@ -453,6 +442,5 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
-        OmniGreetingEngine.destroy()
     }
 }
