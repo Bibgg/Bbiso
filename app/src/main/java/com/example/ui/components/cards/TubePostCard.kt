@@ -1,5 +1,10 @@
 package com.example.ui.components.cards
 
+import android.content.Intent
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+import com.example.data.firebase.OmniBackendRepository
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -91,6 +96,9 @@ fun TubePostCard(
 ) {
     var isExpanded by remember { mutableStateOf(false) }
     var isSubscribed by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val shareScope = rememberCoroutineScope()
+    val backend = remember(context) { OmniBackendRepository(context) }
 
     val infiniteTransition = rememberInfiniteTransition(label = "playbackAnim")
     val progress by infiniteTransition.animateFloat(
@@ -315,6 +323,17 @@ fun TubePostCard(
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold
                     )
+                }
+
+                // Share the Bbiso video landing page instead of the raw Cloudinary URL.
+                IconButton(onClick = {
+                    val shareUrl = if (post.id.isNotBlank()) "https://bbiso-api.bibekgc07.workers.dev/video/" + post.id else return@IconButton
+                    val shareText = listOf(post.title, post.body, shareUrl).filterNotNull().filter { it.isNotBlank() }.joinToString("\n\n")
+                    val sendIntent = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, shareText)
+                    context.startActivity(Intent.createChooser(sendIntent, "Share on Bbiso"))
+                    shareScope.launch { backend.recordShare(post.id) }
+                }) {
+                    Icon(Icons.Default.Share, contentDescription = "Share video", tint = TextSecondary, modifier = Modifier.size(20.dp))
                 }
 
                 // Bookmark
