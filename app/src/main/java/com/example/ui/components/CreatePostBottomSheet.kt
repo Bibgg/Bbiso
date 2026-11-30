@@ -347,7 +347,7 @@ fun CreatePostBottomSheet(
                         val title = if (selectedFormat == PostFormat.TUBE || selectedFormat == PostFormat.FORUM) titleText.trim() else null
                         if (selectedFormat == PostFormat.TUBE || selectedFormat == PostFormat.SNAP) {
                             onDismiss()
-                            onOpenStudioMediaUpload()
+                            onOpenStudioMediaUpload(selectedFormat)
                         } else {
                             onSubmit(selectedFormat, title, bodyText.trim(), emptyList(), selectedCommunity, tags)
                         }
