@@ -156,6 +156,8 @@ class OmniViewModel @JvmOverloads constructor(
                         val old = previous[doc.postId]
                         doc.toFeedPost(likedPostIds = _userLikedPostIds.value).copy(
                             isBookmarked = _userBookmarkedPostIds.value.contains(doc.postId),
+                            isPlaying = old?.isPlaying ?: false,
+                            isMuted = old?.isMuted ?: true,
                             comments = old?.comments.orEmpty(),
                             commentsLoadError = old?.commentsLoadError,
                             commentCount = if (old?.comments?.any { it.id.startsWith("pending_") } == true) maxOf(doc.commentsCount.toInt(), old.commentCount) else doc.commentsCount.toInt(),
@@ -314,10 +316,22 @@ class OmniViewModel @JvmOverloads constructor(
     }
 
     fun onToggleVideoPlay(postId: String) {
+        val current = _cloudPosts.value.firstOrNull { it.id == postId }?.isPlaying ?: false
+        _cloudPosts.value = _cloudPosts.value.map { post ->
+            when {
+                post.id == postId -> post.copy(isPlaying = !current)
+                post.isPlaying -> post.copy(isPlaying = false)
+                else -> post
+            }
+        }
         repository.toggleVideoPlay(postId)
     }
 
     fun onToggleVideoMute(postId: String) {
+        val current = _cloudPosts.value.firstOrNull { it.id == postId }?.isMuted ?: true
+        _cloudPosts.value = _cloudPosts.value.map { post ->
+            if (post.id == postId) post.copy(isMuted = !current) else post
+        }
         repository.toggleVideoMute(postId)
     }
 
