@@ -57,6 +57,7 @@ import com.example.ui.screens.ProfileScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.SnapScreen
 import com.example.ui.screens.TubeScreen
+import com.example.ui.player.KPlayerScreen
 import com.example.ui.theme.OledBlack
 import com.example.ui.theme.OmniBoxTheme
 import com.example.ui.viewmodel.OmniEffect
@@ -94,6 +95,7 @@ class MainActivity : ComponentActivity() {
                 val uiState by viewModel.uiState.collectAsStateWithLifecycle()
                 val snackbarHostState = remember { SnackbarHostState() }
                 var isTubeControlsVisible by remember { mutableStateOf(true) }
+                var activeKPlayerUrl by rememberSaveable { mutableStateOf<String?>(null) }
 
                 LaunchedEffect(Unit) {
                     viewModel.authRepository.attemptAutoSignIn()
@@ -117,6 +119,9 @@ class MainActivity : ComponentActivity() {
                 var viewingUid by rememberSaveable { mutableStateOf<String?>(null) }
                 var showPeopleSearch by rememberSaveable { mutableStateOf(false) }
                 val openUser: (String) -> Unit = { uid -> if (uid.isNotBlank()) viewingUid = uid }
+
+                // K Player overlay back handler
+                BackHandler(enabled = activeKPlayerUrl != null) { activeKPlayerUrl = null }
 
                 // Hardware back handler for auth screen
                 BackHandler(enabled = uiState.showAuthScreen) {
@@ -201,7 +206,8 @@ class MainActivity : ComponentActivity() {
                                     onRepostClick = { id -> viewModel.onRepost(id) },
                                     onPlayToggle = { id -> viewModel.onToggleVideoPlay(id) },
                                     onMuteToggle = { id -> viewModel.onToggleVideoMute(id) },
-                                    onPostViewed = { id -> if (uiState.isLoggedIn) viewModel.onPostViewed(id) }
+                                    onPostViewed = { id -> if (uiState.isLoggedIn) viewModel.onPostViewed(id) },
+                                    onOpenKPlayer = { url -> activeKPlayerUrl = url }
                                 )
 
                                 OmniTab.TUBE -> TubeScreen(
@@ -382,6 +388,17 @@ class MainActivity : ComponentActivity() {
                             viewModel.closeSettingsScreen()
                         }
                     )
+                }
+
+                // Full-screen K Player uses the existing post URL; no upload or copy is performed.
+                activeKPlayerUrl?.let { url ->
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(OledBlack)
+                    ) {
+                        KPlayerScreen(videoUrl = url, onBack = { activeKPlayerUrl = null })
+                    }
                 }
             }
         }
