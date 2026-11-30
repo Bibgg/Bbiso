@@ -53,6 +53,10 @@ function App() {
   const [stories, setStories] = useState([]);
   const [users, setUsers] = useState([]);
   const [forum, setForum] = useState([]);
+  const [notifications, setNotifications] = useState([]);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [likedIds, setLikedIds] = useState(new Set());
+  const [bookmarkedIds, setBookmarkedIds] = useState(new Set());
   const [chats, setChats] = useState([]);
   const [activeChat, setActiveChat] = useState(null);
   const [messages, setMessages] = useState([]);
@@ -92,7 +96,7 @@ function App() {
   const signedIn = !!session && !!me;
   const loadFeed = async (format) => {
     const data = await api("/api/posts" + (format ? "?format=" + format : ""));
-    setPosts(data.items || []);
+    setPosts((data.items || []).map(p => ({ ...p, __liked: likedIds.has(p.id), __bookmarked: bookmarkedIds.has(p.id) })));
   };
   const loadStories = async () => { const data = await api("/api/stories"); setStories(data.items || []); };
   const refresh = async () => {
@@ -106,6 +110,7 @@ function App() {
       if (page === "home") await loadStories();
       if (page === "forum") { const data = await api("/api/forum"); setForum(data.items || []); }
       if (page === "chat") { const data = await api("/api/chats", { token: session }); setChats(data.items || []); }
+      if (page === "notifications") { const data = await api("/api/notifications", { token: session }); setNotifications(data.items || []); setUnreadCount(data.unreadCount || 0); }
       if (page === "profile") {
         const data = await api("/api/users/me", { token: session });
         setMe(data.user); setProfileDraft(data.user || {});
@@ -115,6 +120,16 @@ function App() {
     finally { setBusy(false); }
   };
   useEffect(() => { refresh(); }, [page, session]);
+  useEffect(() => {
+    if (!signedIn) return;
+    api("/api/users/me/interactions", { token: session }).then(data => {
+      const likes = new Set(data.likedPostIds || []);
+      const saves = new Set(data.bookmarkedPostIds || []);
+      setLikedIds(likes); setBookmarkedIds(saves);
+      setPosts(old => old.map(p => ({ ...p, __liked: likes.has(p.id), __bookmarked: saves.has(p.id) })));
+    }).catch(e => setError(e.message));
+    api("/api/notifications", { token: session }).then(data => setUnreadCount(data.unreadCount || 0)).catch(() => {});
+  }, [session]);
   useEffect(() => {
     if (!signedIn || !activeChat) return;
     let alive = true;
@@ -141,6 +156,8 @@ function App() {
     catch (e) { setError(e.message); }
   }
   async function uploadAsset(file, purpose, mediaType) {
+    const limit = mediaType === "video" ? 100 * 1024 * 1024 : 10 * 1024 * 1024;
+    if (file.size > limit) throw new Error("Selected file is larger than the allowed " + (mediaType === "video" ? "100 MB" : "10 MB") + " limit.");
     const idToken = await fbUser.getIdToken();
     const ticket = await api("/api/media/upload-signature", { method: "POST", token: idToken, body: { mediaType, purpose } });
     const form = new FormData();
@@ -152,7 +169,6 @@ function App() {
     const response = await fetch(endpoint, { method: "POST", body: form });
     const uploaded = await response.json();
     if (!response.ok) throw new Error(uploaded.error?.message || "Cloudinary upload failed");
-    if (file.size > ticket.maxBytes) throw new Error("Selected file is larger than the allowed upload size");
     return uploaded;
   }
   async function publish() {
@@ -189,6 +205,7 @@ function App() {
   async function like(post) {
     const liked = !!post.__liked;
     const result = await api("/api/posts/" + post.id + "/like", { method: liked ? "DELETE" : "POST", token: session });
+    setLikedIds(old => { const next = new Set(old); liked ? next.delete(post.id) : next.add(post.id); return next; });
     setPosts(old => old.map(p => p.id === post.id ? { ...p, __liked: !liked, likesCount: result.likesCount } : p));
   }
   async function openComments(post) {
@@ -239,6 +256,24 @@ function App() {
     setDraft("");
     const data = await api("/api/chats/" + activeChat.id + "/messages", { token: session }); setMessages(data.items || []);
   }
+  async function toggleBookmark(post) {
+    const saved = !!post.__bookmarked;
+    await api("/api/posts/" + post.id + "/bookmark", { method: saved ? "DELETE" : "POST", token: session });
+    setBookmarkedIds(old => { const next = new Set(old); saved ? next.delete(post.id) : next.add(post.id); return next; });
+    setPosts(old => old.map(p => p.id === post.id ? { ...p, __bookmarked: !saved } : p));
+  }
+  async function markNotification(item) {
+    if (!item.readAt) await api("/api/notifications/" + item.id + "/read", { method: "PATCH", token: session });
+    setNotifications(old => old.map(n => n.id === item.id ? { ...n, readAt: n.readAt || new Date().toISOString() } : n));
+    setUnreadCount(old => Math.max(0, old - (item.readAt ? 0 : 1)));
+    if (item.type === "message") setPage("chat");
+    else if (item.actorId) { try { await openProfile(item.actorId); } catch {} }
+  }
+  async function markAllNotificationsRead() {
+    await api("/api/notifications/read-all", { method: "PATCH", token: session });
+    setNotifications(old => old.map(n => ({ ...n, readAt: n.readAt || new Date().toISOString() })));
+    setUnreadCount(0);
+  }
   async function sharePost(post) {
     await api("/api/posts/" + post.id + "/share", { method: "POST", token: session });
     const url = API + "/video/" + post.id;
@@ -277,21 +312,21 @@ function App() {
     {sidebar}
     {mobileMenu && <div className="scrim" onClick={() => setMobileMenu(false)}/>}
     <main className="main-area">
-      <header className="topbar"><button className="icon-btn menu-toggle" onClick={() => setMobileMenu(true)}><Menu/></button><div className="mobile-brand">Bbiso</div><div className="top-search"><Search size={17}/><input value={query} onChange={e => setQuery(e.target.value)} onKeyDown={e => e.key === "Enter" && (setPage("people"), searchUsers())} placeholder="Search people and creators"/></div><button className="icon-btn" onClick={() => setPage("notifications")}><Bell size={19}/></button>{avatar(me.avatarUrl, me.name)}</header>
+      <header className="topbar"><button className="icon-btn menu-toggle" onClick={() => setMobileMenu(true)}><Menu/></button><div className="mobile-brand">Bbiso</div><div className="top-search"><Search size={17}/><input value={query} onChange={e => setQuery(e.target.value)} onKeyDown={e => e.key === "Enter" && (setPage("people"), searchUsers())} placeholder="Search people and creators"/></div><button className="icon-btn notify-button" onClick={() => setPage("notifications")}><Bell size={19}/>{unreadCount>0&&<i>{unreadCount>9?"9+":unreadCount}</i>}</button>{avatar(me.avatarUrl, me.name)}</header>
       <div className="page-wrap">
         {error && <div className="alert error">{error}<button onClick={() => setError("")}><X size={15}/></button></div>}
         {notice && <div className="alert success">{notice}<button onClick={() => setNotice("")}><X size={15}/></button></div>}
         {page === "home" && <><div className="page-heading"><div><div className="eyebrow">YOUR COMMUNITY</div><h1>Home Feed</h1><p>See what your people are sharing today.</p></div><button className="primary" onClick={() => setPage("upload")}><Plus size={17}/> Create</button></div>
           <section className="stories-panel"><div className="section-head"><h2>Stories</h2><span>Disappears after 24 hours</span></div><div className="story-row"><button className="story add-story" onClick={() => {setUploadKind("STORY");setPage("upload");}}><span><Plus/></span><small>Your story</small></button>{stories.map(s=><button className="story" key={s.id} onClick={()=>window.open(s.mediaUrl,"_blank")}><span className="story-ring">{avatar(s.authorAvatarUrl,s.authorName)}</span><small>{s.authorName || s.authorHandle}</small></button>)}</div></section>
-          <Feed posts={filteredPosts} me={me} onLike={p=>perform(()=>like(p))} onComments={p=>perform(()=>openComments(p))} onShare={p=>perform(()=>sharePost(p))} onProfile={uid=>perform(()=>openProfile(uid))} onBookmark={p=>perform(async()=>{await api("/api/posts/"+p.id+"/bookmark",{method:"POST",token:session});setNotice("Saved to bookmarks.");})} />
+          <Feed posts={filteredPosts} me={me} onLike={p=>perform(()=>like(p))} onComments={p=>perform(()=>openComments(p))} onShare={p=>perform(()=>sharePost(p))} onProfile={uid=>perform(()=>openProfile(uid))} onBookmark={p=>perform(()=>toggleBookmark(p))} />
         </>}
-        {["snap","tube","chatter"].includes(page) && <><div className="page-heading"><div><div className="eyebrow">EXPLORE FORMATS</div><h1>{page === "snap" ? "Snap Photos" : page === "tube" ? "Bbiso Tube" : "Chatter"}</h1><p>{page === "snap" ? "Photo moments from the community." : page === "tube" ? "Videos uploaded by Bbiso creators." : "Short updates and conversations."}</p></div><button className="primary" onClick={()=>{setUploadKind(page.toUpperCase());setPage("upload");}}><UploadCloud size={17}/> Upload</button></div><Feed posts={filteredPosts} me={me} onLike={p=>perform(()=>like(p))} onComments={p=>perform(()=>openComments(p))} onShare={p=>perform(()=>sharePost(p))} onProfile={uid=>perform(()=>openProfile(uid))} onBookmark={p=>perform(async()=>api("/api/posts/"+p.id+"/bookmark",{method:"POST",token:session}))}/></>}
+        {["snap","tube","chatter"].includes(page) && <><div className="page-heading"><div><div className="eyebrow">EXPLORE FORMATS</div><h1>{page === "snap" ? "Snap Photos" : page === "tube" ? "Bbiso Tube" : "Chatter"}</h1><p>{page === "snap" ? "Photo moments from the community." : page === "tube" ? "Videos uploaded by Bbiso creators." : "Short updates and conversations."}</p></div><button className="primary" onClick={()=>{setUploadKind(page.toUpperCase());setPage("upload");}}><UploadCloud size={17}/> Upload</button></div><Feed posts={filteredPosts} me={me} onLike={p=>perform(()=>like(p))} onComments={p=>perform(()=>openComments(p))} onShare={p=>perform(()=>sharePost(p))} onProfile={uid=>perform(()=>openProfile(uid))} onBookmark={p=>perform(()=>toggleBookmark(p))}/></>}
         {page === "upload" && <section className="content-card upload-card"><div className="eyebrow">CREATE SOMETHING</div><h1>Upload to Bbiso</h1><p className="muted">Choose a format, select media from your device, then publish it to your profile.</p><div className="format-picker">{[["TUBE","Tube video",Video],["SNAP","Snap photo",ImageIcon],["STORY","Story",Sparkles],["CHATTER","Chatter",MessageCircle]].map(([v,l,I])=><button key={v} className={uploadKind===v?"selected":""} onClick={()=>setUploadKind(v)}><I size={19}/>{l}</button>)}</div><label className="file-drop"><input type="file" accept={uploadKind==="TUBE"?"video/*":uploadKind==="SNAP"?"image/*": "image/*,video/*"} onChange={e=>setSelectedFile(e.target.files?.[0]||null)}/><span className="drop-icon"><UploadCloud/></span><b>{selectedFile ? selectedFile.name : "Choose a photo or video"}</b><small>Upload from your phone or computer. Video max 100 MB; image max 10 MB.</small><span className="outline-button">Browse files</span></label>{selectedFile && <div className="file-preview">{selectedFile.type.startsWith("video/")?<video src={URL.createObjectURL(selectedFile)} controls/>:<img src={URL.createObjectURL(selectedFile)} alt="Preview"/>}<button className="icon-btn" onClick={()=>setSelectedFile(null)}><X/></button></div>}{uploadKind==="TUBE"&&<label className="field">Video title<input value={title} onChange={e=>setTitle(e.target.value)} maxLength={180} placeholder="Give your video a title"/></label>}<label className="field">Caption<textarea value={caption} onChange={e=>setCaption(e.target.value)} maxLength={2000} placeholder="Write something about this…"/></label>{uploadKind!=="STORY"&&<label className="field">Tags <input value={tags} onChange={e=>setTags(e.target.value)} placeholder="travel, music, fun (comma separated)"/></label>}<button className="primary wide" disabled={busy||!selectedFile} onClick={()=>perform(publish)}>{busy?<LoaderCircle className="spin"/>:<UploadCloud size={18}/>} {busy?"Uploading…":"Publish to Bbiso"}</button></section>}
         {page === "people" && <><div className="page-heading"><div><div className="eyebrow">FIND YOUR PEOPLE</div><h1>Discover</h1><p>Search creators and start a conversation.</p></div></div><div className="search-panel"><Search/><input value={query} onChange={e=>setQuery(e.target.value)} onKeyDown={e=>e.key==="Enter"&&perform(searchUsers)} placeholder="Search by username"/><button className="primary" onClick={()=>perform(searchUsers)}>Search</button></div>{targetProfile&&<div className="content-card target-profile">{avatar(targetProfile.avatarUrl,targetProfile.name)}<div><h2>{targetProfile.name}</h2><p>@{targetProfile.handle||targetProfile.username}</p><p>{targetProfile.bio}</p></div><button className="primary" onClick={()=>perform(toggleFollow)}>{targetProfile.following?"Following":"Follow"}</button><button className="outline-button" onClick={()=>perform(()=>openChat(targetProfile))}>Message</button></div>}<div className="people-grid">{users.map(u=><div className="person-card" key={u.id}>{avatar(u.avatarUrl,u.name)}<b>{u.name}</b><small>@{u.username}</small><p>{u.bio}</p><div><button className="primary" onClick={()=>perform(()=>openProfile(u.uid||u.id))}>Profile</button><button className="outline-button" onClick={()=>perform(()=>openChat(u))}>Message</button></div></div>)}</div></>}
         {page === "profile" && <section className="content-card profile-card"><div className="profile-cover"/><div className="profile-main">{avatar(me.avatarUrl,me.name)}<div className="profile-copy"><h1>{me.name}</h1><p>@{me.handle}</p><p>{me.bio||"Add a bio to tell people about yourself."}</p></div><button className="outline-button" onClick={()=>setPage("settings")}>Edit profile</button></div><div className="profile-stats"><span><b>{posts.filter(p=>p.uid===me.uid).length}</b> posts</span><span><b>{me.profileViewsCount||0}</b> profile views</span></div><h2>Your recent posts</h2><Feed posts={posts.filter(p=>p.uid===me.uid)} me={me} onLike={p=>perform(()=>like(p))} onComments={p=>perform(()=>openComments(p))} onShare={p=>perform(()=>sharePost(p))} onProfile={()=>{}} onBookmark={()=>{}}/></section>}
         {page === "forum" && <><div className="page-heading"><div><div className="eyebrow">ASK. ANSWER. LEARN.</div><h1>Forum & Q&A</h1><p>Join community discussions.</p></div></div><section className="content-card"><h2>Start a discussion</h2><label className="field">Community<select value={community} onChange={e=>setCommunity(e.target.value)}>{["General","Technology","Education","Entertainment"].map(x=><option key={x}>{x}</option>)}</select></label><label className="field">Title<input value={forumTitle} onChange={e=>setForumTitle(e.target.value)} placeholder="What do you want to discuss?"/></label><label className="field">Details<textarea value={forumBody} onChange={e=>setForumBody(e.target.value)} placeholder="Add details or ask your question…"/></label><button className="primary" onClick={()=>perform(createForum)}>Publish discussion</button></section><div className="forum-list">{forum.map(f=><article className="content-card" key={f.id}><span className="pill">{f.community}</span><h2>{f.title}</h2><p>{f.body}</p><small>By {f.authorName} · {f.replyCount||0} replies</small><ReplyBox item={f} session={session} onDone={refresh}/></article>)}</div></>}
         {page === "chat" && <div className="chat-layout"><section className="chat-list"><div className="section-head"><h2>Messages</h2><button className="icon-btn" onClick={()=>setPage("people")}><Plus/></button></div>{chats.map(c=><button className={"chat-row "+(activeChat?.id===c.id?"active":"")} key={c.id} onClick={()=>{setActiveChat(c);setDraft("");}}><span className="avatar avatar-fallback">B</span><span><b>Conversation</b><small>{c.lastMessage||"Start chatting"}</small></span></button>)}</section><section className="chat-thread">{activeChat?<><div className="chat-thread-head"><b>Conversation</b><small>Messages refresh automatically</small></div><div className="messages">{messages.map(m=><div key={m.id} className={"bubble "+(m.senderUid===me.uid?"mine":"")}>{m.text}<small>{date(m.createdAt)}</small></div>)}</div><div className="chat-compose"><input value={draft} onChange={e=>setDraft(e.target.value)} onKeyDown={e=>e.key==="Enter"&&perform(sendMessage)} placeholder="Write a message…"/><button className="primary" onClick={()=>perform(sendMessage)}><Send/></button></div></>:<div className="empty-state"><MessageCircle/><h2>Your messages</h2><p>Choose a conversation or discover someone to chat with.</p><button className="primary" onClick={()=>setPage("people")}>Find people</button></div>}</section></div>}
-        {page === "notifications" && <section className="content-card empty-state"><Bell/><h1>Notifications</h1><p>The current Bbiso API does not expose a notifications inbox endpoint yet. This screen is reserved; real likes, follows and message alerts need a backend notification feed before they can appear here.</p></section>}
+        {page === "notifications" && <section className="content-card notifications-card"><div className="section-head"><div><div className="eyebrow">STAY IN THE LOOP</div><h1>Notifications</h1></div><button className="outline-button" onClick={()=>perform(markAllNotificationsRead)} disabled={!unreadCount}>Mark all read</button></div>{notifications.length?notifications.map(n=><button key={n.id} className={"notification-row "+(!n.readAt?"unread":"")} onClick={()=>perform(()=>markNotification(n))}>{avatar(n.actorAvatarUrl,n.actorName)}<span><b>{n.actorName||"A Bbiso user"}</b> {n.text}<small>{date(n.createdAt)}</small></span>{!n.readAt&&<i/>}</button>):<div className="empty-state"><Bell/><h2>You're all caught up</h2><p>New likes, comments, follows and messages will appear here.</p></div>}</section>}
         {page === "settings" && <section className="content-card settings-card"><div className="eyebrow">YOUR ACCOUNT</div><h1>Account settings & privacy</h1><p className="muted">Manage your profile details and account visibility.</p><label className="field">Display name<input value={profileDraft.name||me.name||""} onChange={e=>setProfileDraft({...profileDraft,name:e.target.value})}/></label><label className="field">Username<input value={profileDraft.handle||me.handle||""} onChange={e=>setProfileDraft({...profileDraft,handle:e.target.value.toLowerCase().replace(/[^a-z0-9_]/g,"")})}/></label><label className="field">Bio<textarea value={profileDraft.bio||""} onChange={e=>setProfileDraft({...profileDraft,bio:e.target.value})}/></label><label className="field">Date of birth<input type="date" value={profileDraft.dob||""} onChange={e=>setProfileDraft({...profileDraft,dob:e.target.value})}/></label><label className="field">Phone number<input value={profileDraft.phoneNumber||""} onChange={e=>setProfileDraft({...profileDraft,phoneNumber:e.target.value})}/></label><label className="switch-row"><span><Shield/> Private account<small>Only approved followers can see private profile content.</small></span><input type="checkbox" checked={!!profileDraft.privateAccount} onChange={e=>setProfileDraft({...profileDraft,privateAccount:e.target.checked})}/></label><button className="primary" onClick={()=>perform(saveProfile)}>Save settings</button><button className="danger-button" onClick={()=>perform(logout)}><LogOut size={17}/> Sign out</button></section>}
       </div>
     </main>
@@ -301,7 +336,7 @@ function App() {
 
 function Feed({posts,me,onLike,onComments,onShare,onProfile,onBookmark}) {
   if (!posts?.length) return <div className="empty-state"><Sparkles/><h2>Nothing here yet</h2><p>Be the first to share a moment with the Bbiso community.</p></div>;
-  return <div className="feed">{posts.map(p=><article className="post-card" key={p.id}><div className="post-head"><button className="plain-user" onClick={()=>onProfile(p.uid)}>{avatar(p.authorAvatarUrl,p.authorName)}<span><b>{p.authorName||"Bbiso creator"}</b><small>@{p.authorHandle||"creator"} · {date(p.createdAt)}</small></span></button><button className="icon-btn"><MoreHorizontal/></button></div>{p.title&&<h3>{p.title}</h3>}{p.caption&&<p className="post-caption">{p.caption}</p>}{p.mediaUrl&&<div className="post-media">{p.mediaType==="video"?<video src={p.mediaUrl} poster={p.thumbnailUrl||undefined} controls playsInline preload="metadata"/>:<img src={p.mediaUrl} alt={p.caption||"Bbiso post"}/>}</div>}<div className="post-stats"><span><Heart size={14}/> {fmt(p.likesCount)}</span><span><MessageSquare size={14}/> {fmt(p.commentsCount)}</span><span><Eye size={14}/> {fmt(p.viewsCount)}</span></div><div className="post-actions"><button onClick={()=>onLike(p)}><Heart size={18}/> Like</button><button onClick={()=>onComments(p)}><MessageCircle size={18}/> Comment</button><button onClick={()=>onShare(p)}><Share2 size={18}/> Share</button><button onClick={()=>onBookmark(p)}><Bookmark size={18}/></button></div></article>)}</div>;
+  return <div className="feed">{posts.map(p=><article className="post-card" key={p.id}><div className="post-head"><button className="plain-user" onClick={()=>onProfile(p.uid)}>{avatar(p.authorAvatarUrl,p.authorName)}<span><b>{p.authorName||"Bbiso creator"}</b><small>@{p.authorHandle||"creator"} · {date(p.createdAt)}</small></span></button><button className="icon-btn"><MoreHorizontal/></button></div>{p.title&&<h3>{p.title}</h3>}{p.caption&&<p className="post-caption">{p.caption}</p>}{p.mediaUrl&&<div className="post-media">{p.mediaType==="video"?<video src={p.mediaUrl} poster={p.thumbnailUrl||undefined} controls playsInline preload="metadata"/>:<img src={p.mediaUrl} alt={p.caption||"Bbiso post"}/>}</div>}<div className="post-stats"><span><Heart size={14}/> {fmt(p.likesCount)}</span><span><MessageSquare size={14}/> {fmt(p.commentsCount)}</span><span><Eye size={14}/> {fmt(p.viewsCount)}</span></div><div className="post-actions"><button className={p.__liked?"liked":""} onClick={()=>onLike(p)}><Heart size={18} fill={p.__liked?"currentColor":"none"}/> Like</button><button onClick={()=>onComments(p)}><MessageCircle size={18}/> Comment</button><button onClick={()=>onShare(p)}><Share2 size={18}/> Share</button><button className={p.__bookmarked?"saved":""} onClick={()=>onBookmark(p)}><Bookmark size={18} fill={p.__bookmarked?"currentColor":"none"}/></button></div></article>)}</div>;
 }
 
 function ReplyBox({item,session,onDone}) {
