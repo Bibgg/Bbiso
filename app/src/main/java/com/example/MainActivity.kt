@@ -9,6 +9,9 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.collectAsState
 import android.os.Bundle
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -99,6 +102,13 @@ class MainActivity : ComponentActivity() {
                 var activeKPlayerUrl by rememberSaveable { mutableStateOf<String?>(null) }
                 var showCreationStudio by rememberSaveable { mutableStateOf(false) }
                 var selectedUploadCategory by rememberSaveable { mutableStateOf(UploadCategory.TUBE.name) }
+                var selectedMediaUri by rememberSaveable { mutableStateOf<String?>(null) }
+                val creationMediaPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+                    if (uri != null) {
+                        selectedMediaUri = uri.toString()
+                        viewModel.openMediaUploadScreen()
+                    }
+                }
 
                 LaunchedEffect(Unit) {
                     viewModel.authRepository.attemptAutoSignIn()
@@ -273,17 +283,17 @@ class MainActivity : ComponentActivity() {
                         onSnap = {
                             showCreationStudio = false
                             selectedUploadCategory = UploadCategory.SNAP.name
-                            viewModel.openMediaUploadScreen()
+                            creationMediaPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                         },
                         onTube = {
                             showCreationStudio = false
                             selectedUploadCategory = UploadCategory.TUBE.name
-                            viewModel.openMediaUploadScreen()
+                            creationMediaPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
                         },
                         onStory = {
                             showCreationStudio = false
                             selectedUploadCategory = UploadCategory.STORY.name
-                            viewModel.openMediaUploadScreen()
+                            creationMediaPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
                         },
                         onChat = {
                             showCreationStudio = false
@@ -317,7 +327,7 @@ class MainActivity : ComponentActivity() {
                         },
                         onOpenStudioMediaUpload = {
                             viewModel.closeCreateModal()
-                            viewModel.openMediaUploadScreen()
+                            showCreationStudio = true
                         }
                     )
                 }
@@ -325,7 +335,11 @@ class MainActivity : ComponentActivity() {
                 // Studio Media Upload Screen (Full native picker, preview & chunk progress)
                 if (uiState.showMediaUploadScreen) {
                     MediaUploadScreen(
-                        onDismiss = { viewModel.closeMediaUploadScreen() },
+                        onDismiss = {
+                            selectedMediaUri = null
+                            viewModel.closeMediaUploadScreen()
+                        },
+                        initialMediaUri = selectedMediaUri?.let(Uri::parse),
                         isUploading = uiState.isUploadingMedia,
                         uploadProgressPercent = uiState.uploadProgressPercent,
                         initialCategory = if (uiState.isStoryUploadMode) UploadCategory.STORY else UploadCategory.valueOf(selectedUploadCategory),
