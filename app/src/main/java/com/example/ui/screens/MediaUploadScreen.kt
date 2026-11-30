@@ -154,8 +154,6 @@ fun MediaUploadScreen(
     var uploadPhase by remember { mutableStateOf<UploadPhase>(UploadPhase.Idle) }
     var isPreviewPlaying by remember { mutableStateOf(true) }
     var isPreviewMuted by remember { mutableStateOf(false) }
-    var selectedVoiceFilter by remember { mutableStateOf(VoiceFilterType.STUDIO_CLEAN) }
-    var isNoiseSuppressionEnabled by remember { mutableStateOf(true) }
 
     // Native Android Zero-Permission Photo/Video Picker
     val mediaPickerLauncher = rememberLauncherForActivityResult(
