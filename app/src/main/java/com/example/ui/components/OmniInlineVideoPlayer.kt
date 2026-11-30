@@ -68,7 +68,6 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
-import com.example.audio.OmniAudioEngine
 import com.example.ui.components.audio.AudioSpectrumVisualizer
 import com.example.ui.theme.CyberCyan
 import com.example.ui.theme.NeonPurple
@@ -204,17 +203,6 @@ fun OmniInlineVideoPlayer(
                 if (playbackState == Player.STATE_READY) {
                     isFirstFrameRendered = true
                     hasPlaybackError = false
-                    exoPlayer?.let { player ->
-                        if (player.audioSessionId != C.AUDIO_SESSION_ID_UNSET) {
-                            OmniAudioEngine.attachAudioSession(player.audioSessionId)
-                        }
-                    }
-                }
-            }
-
-            override fun onAudioSessionIdChanged(audioSessionId: Int) {
-                if (audioSessionId != C.AUDIO_SESSION_ID_UNSET) {
-                    OmniAudioEngine.attachAudioSession(audioSessionId)
                 }
             }
 
@@ -225,17 +213,7 @@ fun OmniInlineVideoPlayer(
         }
 
         exoPlayer?.addListener(listener)
-        exoPlayer?.let { player ->
-            if (player.audioSessionId != C.AUDIO_SESSION_ID_UNSET) {
-                OmniAudioEngine.attachAudioSession(player.audioSessionId)
-            }
-        }
-
         onDispose {
-            val sessionId = exoPlayer?.audioSessionId ?: 0
-            if (sessionId > 0 && sessionId != C.AUDIO_SESSION_ID_UNSET) {
-                OmniAudioEngine.detachAudioSession(sessionId)
-            }
             exoPlayer?.removeListener(listener)
             exoPlayer?.stop()
             exoPlayer?.clearMediaItems()
