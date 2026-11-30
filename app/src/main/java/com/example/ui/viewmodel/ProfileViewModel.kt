@@ -45,6 +45,10 @@ data class ProfileUiState(
     val savedPosts: List<FeedPost> = emptyList(),
     val postsCount: Int = 0,
     val followCounts: FollowCounts = FollowCounts(),
+    val followListType: String? = null,
+    val followUsers: List<UserProfile> = emptyList(),
+    val isLoadingFollowList: Boolean = false,
+    val followListError: String? = null,
     val isUploadingAvatar: Boolean = false,
     val isSaving: Boolean = false,
     val message: String? = null,
@@ -60,7 +64,11 @@ private data class TransientState(
     val errorMessage: String? = null,
     val activePlayingVideo: FeedPost? = null,
     val isEditingProfile: Boolean = false,
-    val followCounts: FollowCounts = FollowCounts()
+    val followCounts: FollowCounts = FollowCounts(),
+    val followListType: String? = null,
+    val followUsers: List<UserProfile> = emptyList(),
+    val isLoadingFollowList: Boolean = false,
+    val followListError: String? = null
 )
 
 /** The signed-in user's own profile: data, posts, photo upload and edits. */
@@ -116,6 +124,10 @@ class ProfileViewModel(application: Application) : AndroidViewModel(application)
             savedPosts = emptyList(),
             postsCount = posts.size,
             followCounts = t.followCounts,
+            followListType = t.followListType,
+            followUsers = t.followUsers,
+            isLoadingFollowList = t.isLoadingFollowList,
+            followListError = t.followListError,
             isUploadingAvatar = t.isUploadingAvatar,
             isSaving = t.isSaving,
             message = t.message,
@@ -137,6 +149,52 @@ class ProfileViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun onAppForegrounded(foreground: Boolean) { appForeground.value = foreground }
+
+    fun openFollowList(type: String) {
+        if (type != "followers" && type != "following") return
+        val uid = auth.currentUser?.uid.orEmpty()
+        if (uid.isBlank()) return
+        transient.value = transient.value.copy(
+            followListType = type,
+            followUsers = emptyList(),
+            isLoadingFollowList = true,
+            followListError = null
+        )
+        viewModelScope.launch {
+            val users = socialRepo.getFollowUsers(uid, type)
+            transient.value = transient.value.copy(
+                followUsers = users,
+                isLoadingFollowList = false,
+                followListError = if (users.isEmpty()) {
+                    if (type == "followers") "No followers yet" else "You are not following anyone yet"
+                } else null
+            )
+        }
+    }
+
+    fun closeFollowList() {
+        transient.value = transient.value.copy(
+            followListType = null,
+            followUsers = emptyList(),
+            isLoadingFollowList = false,
+            followListError = null
+        )
+    }
+
+    fun toggleFollowFromList(person: UserProfile) {
+        if (person.uid.isBlank() || person.uid == auth.currentUser?.uid) return
+        viewModelScope.launch {
+            val result = if (person.is_following) socialRepo.unfollow(person.uid) else socialRepo.follow(person.uid)
+            if (result.isSuccess) {
+                refreshCounts()
+                transient.value.followListType?.let(::openFollowList)
+            } else {
+                transient.value = transient.value.copy(
+                    followListError = result.exceptionOrNull()?.localizedMessage ?: "Follow action failed"
+                )
+            }
+        }
+    }
 
     fun refresh() {
         viewModelScope.launch { refreshCounts() }
