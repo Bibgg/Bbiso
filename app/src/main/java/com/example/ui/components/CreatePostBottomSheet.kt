@@ -76,11 +76,12 @@ fun CreatePostBottomSheet(
     onDismiss: () -> Unit,
     onSubmit: (PostFormat, String?, String, List<String>, Community?, List<String>) -> Unit,
     onOpenStudioMediaUpload: (PostFormat) -> Unit = {},
+    initialFormat: PostFormat = PostFormat.CHATTER,
     modifier: Modifier = Modifier
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    var selectedFormat by remember { mutableStateOf(PostFormat.CHATTER) }
+    var selectedFormat by remember(initialFormat) { mutableStateOf(initialFormat) }
     var titleText by remember { mutableStateOf("") }
     var bodyText by remember { mutableStateOf("") }
     var tagText by remember { mutableStateOf("") }
