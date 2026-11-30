@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Share
@@ -85,7 +86,8 @@ fun TubePostCard(
     onMuteToggle: () -> Unit,
     modifier: Modifier = Modifier,
     onAuthorClick: () -> Unit = {},
-    onPlaybackStarted: () -> Unit = {}
+    onPlaybackStarted: () -> Unit = {},
+    onOpenKPlayer: (String) -> Unit = {}
 ) {
     var isExpanded by remember { mutableStateOf(false) }
     var isSubscribed by remember { mutableStateOf(false) }
@@ -191,6 +193,14 @@ fun TubePostCard(
                     onPlaybackStarted = onPlaybackStarted,
                     modifier = Modifier.fillMaxSize()
                 )
+
+                // Open the imported K Player without changing inline feed playback.
+                androidx.compose.material3.IconButton(
+                    onClick = { post.mediaUrls.firstOrNull()?.takeIf { it.isNotBlank() }?.let(onOpenKPlayer) },
+                    modifier = Modifier.align(Alignment.TopEnd).padding(4.dp)
+                ) {
+                    Icon(Icons.Default.Fullscreen, contentDescription = "Open K Player", tint = Color.White)
+                }
 
                 // Duration badge
                 post.videoDuration?.let { duration ->
