@@ -206,6 +206,14 @@ const postViewSchema = new mongoose.Schema({
 postViewSchema.index({ postId: 1, userId: 1 }, { unique: true });
 const PostView = mongoose.model("PostView", postViewSchema);
 
+const profileViewSchema = new mongoose.Schema({
+  profileId: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
+  viewerId: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
+  createdAt: { type: Date, default: Date.now }
+});
+profileViewSchema.index({ profileId: 1, viewerId: 1 }, { unique: true });
+const ProfileView = mongoose.model("ProfileView", profileViewSchema);
+
 const chatSchema = new mongoose.Schema({
   participants: [{ type: mongoose.Schema.Types.ObjectId, ref: "User", required: true }],
   participantUids: [{ type: String, required: true }],
@@ -342,7 +350,8 @@ app.patch("/api/users/me", requireAuth, async (req, res, next) => {
 
 async function publicProfile(user) {
   if (!user) return null;
-  return { id: user._id.toString(), uid: user.firebaseUid || user._id.toString(), name: user.name, email: user.email, username: user.handle, handle: user.handle, avatarUrl: user.avatarUrl, bio: user.bio, dob: user.dob, phoneNumber: user.phoneNumber, privateAccount: user.privateAccount };
+  const profileViewsCount = await ProfileView.countDocuments({ profileId: user._id });
+  return { id: user._id.toString(), uid: user.firebaseUid || user._id.toString(), name: user.name, email: user.email, username: user.handle, handle: user.handle, avatarUrl: user.avatarUrl, bio: user.bio, dob: user.dob, phoneNumber: user.phoneNumber, privateAccount: user.privateAccount, profileViewsCount };
 }
 app.get("/api/users/:uid", requireAuth, async (req, res, next) => {
   try {
@@ -372,6 +381,52 @@ app.get("/api/users/:uid/follow-counts", requireAuth, async (req, res, next) => 
       Follow.countDocuments({ followerId: target._id })
     ]);
     return res.json({ followers, following });
+  } catch (e) { next(e); }
+});
+async function sendFollowList(req, res, next, relation) {
+  try {
+    const target = await findUserByUid(req.params.uid);
+    if (!target) return res.status(404).json({ error: "User not found" });
+    const limit = Math.max(1, Math.min(100, Number(req.query.limit) || 50));
+    const query = relation === "followers"
+      ? { followingId: target._id }
+      : { followerId: target._id };
+    const records = await Follow.find(query)
+      .sort({ createdAt: -1 })
+      .limit(limit)
+      .populate(relation === "followers" ? "followerId" : "followingId", "name handle avatarUrl bio privateAccount firebaseUid")
+      .lean();
+    const people = records.map(record => relation === "followers" ? record.followerId : record.followingId).filter(Boolean);
+    const followed = people.length
+      ? await Follow.find({ followerId: req.user._id, followingId: { $in: people.map(person => person._id) } }).select("followingId").lean()
+      : [];
+    const followedIds = new Set(followed.map(item => item.followingId.toString()));
+    return res.json({ items: people.map(person => ({
+      uid: person.firebaseUid || person._id.toString(),
+      name: person.name,
+      username: person.handle,
+      avatarUrl: person.avatarUrl || "",
+      bio: person.bio || "",
+      privateAccount: Boolean(person.privateAccount),
+      isFollowing: followedIds.has(person._id.toString())
+    })) });
+  } catch (e) { next(e); }
+}
+app.get("/api/users/:uid/followers", requireAuth, (req, res, next) => sendFollowList(req, res, next, "followers"));
+app.get("/api/users/:uid/following", requireAuth, (req, res, next) => sendFollowList(req, res, next, "following"));
+app.post("/api/users/:uid/views", requireAuth, async (req, res, next) => {
+  try {
+    const target = await findUserByUid(req.params.uid);
+    if (!target) return res.status(404).json({ error: "User not found" });
+    if (target.id !== req.user.id) {
+      await ProfileView.updateOne(
+        { profileId: target._id, viewerId: req.user._id },
+        { $setOnInsert: { profileId: target._id, viewerId: req.user._id } },
+        { upsert: true }
+      );
+    }
+    const profileViewsCount = await ProfileView.countDocuments({ profileId: target._id });
+    return res.json({ profileViewsCount });
   } catch (e) { next(e); }
 });
 app.get("/api/users/:uid/follow-status", requireAuth, async (req, res, next) => {
