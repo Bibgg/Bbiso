@@ -231,6 +231,28 @@ const messageSchema = new mongoose.Schema({
   createdAt: { type: Date, default: Date.now, index: true }
 });
 const Message = mongoose.model("Message", messageSchema);
+const notificationSchema = new mongoose.Schema({
+  recipientId: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true, index: true },
+  actorId: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
+  actorName: { type: String, default: "", maxlength: 60 },
+  actorAvatarUrl: { type: String, default: "", maxlength: 2048 },
+  type: { type: String, enum: ["follow", "like", "comment", "message", "forum_reply"], required: true },
+  text: { type: String, required: true, maxlength: 240 },
+  entityId: { type: String, default: "", maxlength: 128 },
+  readAt: { type: Date, default: null },
+  createdAt: { type: Date, default: Date.now, index: true }
+});
+notificationSchema.index({ recipientId: 1, createdAt: -1 });
+const Notification = mongoose.model("Notification", notificationSchema);
+
+async function createNotification({ recipientId, actor, type, text, entityId = "" }) {
+  if (!recipientId || (actor && String(recipientId) === String(actor._id))) return;
+  await Notification.create({
+    recipientId, actorId: actor?._id || null, actorName: actor?.name || "",
+    actorAvatarUrl: actor?.avatarUrl || "", type, text, entityId
+  });
+}
+
 
 async function findUserByUid(uid) {
   if (!uid) return null;
@@ -443,6 +465,7 @@ app.post("/api/users/:uid/follow", requireAuth, async (req, res, next) => {
     if (!target) return res.status(404).json({ error: "User not found" });
     if (target.id === req.user.id) return res.status(400).json({ error: "You cannot follow yourself" });
     await Follow.updateOne({ followerId: req.user._id, followingId: target._id }, { $setOnInsert: { followerId: req.user._id, followingId: target._id } }, { upsert: true });
+    await createNotification({ recipientId: target._id, actor: req.user, type: "follow", text: "started following you", entityId: target.id });
     return res.json({ following: true });
   } catch (e) { next(e); }
 });
@@ -611,6 +634,7 @@ app.post("/api/posts/:id/like", requireAuth, async (req, res, next) => {
     const result = await Like.updateOne({ userId: req.user._id, postId: post._id }, { $setOnInsert: { userId: req.user._id, postId: post._id } }, { upsert: true });
     const likesCount = await Like.countDocuments({ postId: post._id });
     await Post.updateOne({ _id: post._id }, { $set: { likesCount } });
+    await createNotification({ recipientId: post.authorId, actor: req.user, type: "like", text: "liked your post", entityId: post.id });
     return res.json({ liked: true, likesCount });
   } catch (e) { next(e); }
 });
@@ -650,6 +674,7 @@ app.post("/api/posts/:id/comments", requireAuth, async (req, res, next) => {
     const comment = await Comment.create({ postId: post._id, authorId: req.user._id, authorUid: req.user.firebaseUid || req.user.id, authorName: req.user.name, authorHandle: req.user.handle, authorAvatarUrl: req.user.avatarUrl, parentId: req.body.parentId || null, body });
     const commentsCount = await Comment.countDocuments({ postId: post._id });
     await Post.updateOne({ _id: post._id }, { $set: { commentsCount } });
+    await createNotification({ recipientId: post.authorId, actor: req.user, type: "comment", text: "commented on your post", entityId: post.id });
     return res.status(201).json({ item: { ...comment.toObject(), id: comment.id }, commentsCount });
   } catch (e) { next(e); }
 });
@@ -723,7 +748,33 @@ app.post("/api/chats/:id/messages", requireAuth, async (req, res, next) => {
     chat.lastMessage = body || "Attachment";
     chat.updatedAt = new Date();
     await chat.save();
+    const recipientId = chat.participants.find(id => String(id) !== String(req.user._id));
+    await createNotification({ recipientId, actor: req.user, type: "message", text: "sent you a message", entityId: chat.id });
     return res.status(201).json({ item: { ...message.toObject(), id: message.id, messageId: message.id, chatId: chat.id } });
+  } catch (e) { next(e); }
+});
+
+app.get("/api/notifications", requireAuth, async (req, res, next) => {
+  try {
+    const items = await Notification.find({ recipientId: req.user._id }).sort({ createdAt: -1 }).limit(100).lean();
+    const unreadCount = await Notification.countDocuments({ recipientId: req.user._id, readAt: null });
+    return res.json({ items: items.map(item => ({ ...item, id: item._id.toString() })), unreadCount });
+  } catch (e) { next(e); }
+});
+app.patch("/api/notifications/:id/read", requireAuth, async (req, res, next) => {
+  try {
+    const item = await Notification.findOneAndUpdate(
+      { _id: req.params.id, recipientId: req.user._id },
+      { $set: { readAt: new Date() } }, { new: true }
+    ).lean();
+    if (!item) return res.status(404).json({ error: "Notification not found" });
+    return res.json({ item: { ...item, id: item._id.toString() } });
+  } catch (e) { next(e); }
+});
+app.patch("/api/notifications/read-all", requireAuth, async (req, res, next) => {
+  try {
+    const result = await Notification.updateMany({ recipientId: req.user._id, readAt: null }, { $set: { readAt: new Date() } });
+    return res.json({ updated: result.modifiedCount || 0 });
   } catch (e) { next(e); }
 });
 
