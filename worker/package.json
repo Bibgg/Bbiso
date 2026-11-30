@@ -1,6 +1,6 @@
 {
   "name": "bbiso-worker",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "type": "module",
   "description": "Bbiso API and public video pages on Cloudflare Workers",
