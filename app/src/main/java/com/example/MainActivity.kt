@@ -184,7 +184,7 @@ class MainActivity : ComponentActivity() {
                                     currentUser = uiState.currentUser,
                                     selectedFilter = uiState.selectedFilter,
                                     onStoryClick = { story -> viewModel.openStory(story) },
-                                    onAddStoryClick = { viewModel.openStoryUploadScreen() },
+                                    onAddStoryClick = { selectedUploadCategory = UploadCategory.STORY; viewModel.openStoryUploadScreen() },
                                     onLikeClick = { id -> viewModel.onToggleLike(id) },
                                     onVoteClick = { id, dir -> viewModel.onCastVote(id, dir) },
                                     onCommentClick = { id -> viewModel.openComments(id) },
