@@ -43,6 +43,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.audio.OmniGreetingEngine
 import com.example.ui.components.CommentsBottomSheet
 import com.example.ui.components.CreatePostBottomSheet
+import com.example.ui.components.CreationStudioSheet
 import com.example.ui.components.OmniBottomBar
 import com.example.ui.components.OmniTopBar
 import com.example.ui.components.StoryViewerDialog
@@ -96,6 +97,8 @@ class MainActivity : ComponentActivity() {
                 val snackbarHostState = remember { SnackbarHostState() }
                 var isTubeControlsVisible by remember { mutableStateOf(true) }
                 var activeKPlayerUrl by rememberSaveable { mutableStateOf<String?>(null) }
+                var showCreationStudio by rememberSaveable { mutableStateOf(false) }
+                var selectedUploadCategory by rememberSaveable { mutableStateOf(UploadCategory.TUBE.name) }
 
                 LaunchedEffect(Unit) {
                     viewModel.authRepository.attemptAutoSignIn()
@@ -174,7 +177,7 @@ class MainActivity : ComponentActivity() {
                             OmniBottomBar(
                                 currentTab = uiState.activeTab,
                                 onTabSelected = { tab -> viewModel.onTabSelected(tab) },
-                                onCreateClick = { viewModel.openMediaUploadScreen() }
+                                onCreateClick = { showCreationStudio = true }
                             )
                         }
                     },
@@ -263,6 +266,36 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+                // Creation chooser routes to the real native media picker and existing upload pipeline.
+                if (showCreationStudio) {
+                    CreationStudioSheet(
+                        onDismiss = { showCreationStudio = false },
+                        onSnap = {
+                            showCreationStudio = false
+                            selectedUploadCategory = UploadCategory.SNAP.name
+                            viewModel.openMediaUploadScreen()
+                        },
+                        onTube = {
+                            showCreationStudio = false
+                            selectedUploadCategory = UploadCategory.TUBE.name
+                            viewModel.openMediaUploadScreen()
+                        },
+                        onStory = {
+                            showCreationStudio = false
+                            selectedUploadCategory = UploadCategory.STORY.name
+                            viewModel.openMediaUploadScreen()
+                        },
+                        onChat = {
+                            showCreationStudio = false
+                            viewModel.openCreateModal()
+                        },
+                        onForum = {
+                            showCreationStudio = false
+                            viewModel.openCreateModal()
+                        }
+                    )
+                }
+
                 // Comments Bottom Sheet
                 uiState.activeCommentPost?.let { commentPost ->
                     CommentsBottomSheet(
@@ -295,7 +328,7 @@ class MainActivity : ComponentActivity() {
                         onDismiss = { viewModel.closeMediaUploadScreen() },
                         isUploading = uiState.isUploadingMedia,
                         uploadProgressPercent = uiState.uploadProgressPercent,
-                        initialCategory = if (uiState.isStoryUploadMode) UploadCategory.STORY else UploadCategory.TUBE,
+                        initialCategory = if (uiState.isStoryUploadMode) UploadCategory.STORY else UploadCategory.valueOf(selectedUploadCategory),
                         onPostCreated = { format, title, body, mediaUri, isVideo, isStory, tags ->
                             viewModel.uploadMediaAndPublish(
                                 mediaUri = mediaUri,
