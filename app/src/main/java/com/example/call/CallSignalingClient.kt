@@ -10,7 +10,7 @@ import java.util.concurrent.TimeUnit
 
 /** WebSocket transport only. Authentication is a short-lived call-scoped JWT from /api/calls/token. */
 class CallSignalingClient(
-    private val baseUrl: String,
+    private val baseUrl: String = com.example.BuildConfig.API_PRIMARY_BASE_URL,
     private val http: OkHttpClient = OkHttpClient.Builder()
         .pingInterval(25, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.MILLISECONDS)
