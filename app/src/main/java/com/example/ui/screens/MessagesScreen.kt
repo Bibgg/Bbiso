@@ -79,8 +79,15 @@ private val themeMint = UserColorTheme(Color(0xFF34D399), Color(0xFF10B981), Col
 private val themeCoral = UserColorTheme(Color(0xFFFB7185), Color(0xFFF43F5E), Color(0xFFFDA4AF))
 private val themeViolet = UserColorTheme(Color(0xFFC084FC), Color(0xFFA855F7), Color(0xFFDDD6FE))
 private val themeSky = UserColorTheme(Color(0xFF38BDF8), Color(0xFF0EA5E9), Color(0xFF7DD3FC))
-private val userThemes = emptyMap<String, UserColorTheme>()
-internal fun themeFor(name: String) = themeViolet
+internal fun themeFor(name: String): UserColorTheme = when ((name.hashCode() and Int.MAX_VALUE) % 7) {
+    0 -> themeCyan
+    1 -> themeMagenta
+    2 -> themeAmber
+    3 -> themeMint
+    4 -> themeCoral
+    5 -> themeSky
+    else -> themeViolet
+}
 
 enum class BgAnimType { RAINBOW_FLOW, AURORA_WAVE, SOFT_PULSE }
 enum class BgPalette { AURORA, RAINBOW, SUNSET, MINT }
@@ -433,7 +440,6 @@ private fun ChatListItem(chat: ChatUiModel, onClick: () -> Unit) {
                 }
             }
             Spacer(Modifier.height(4.dp))
-            DaysLeftChip(chat.daysLeft)
         }
     }
 }
