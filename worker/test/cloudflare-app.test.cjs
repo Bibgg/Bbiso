@@ -9,6 +9,7 @@ test("Cloudflare Express port includes all existing Bbiso API route groups", () 
   for (const expected of [
     "/health",
     "/api/auth/google",
+    "/api/calls/token",
     "/api/users/me",
     "/api/users/:uid",
     "/api/users/:uid/follow-counts",
