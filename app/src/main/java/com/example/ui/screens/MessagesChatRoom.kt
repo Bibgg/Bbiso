@@ -345,13 +345,22 @@ internal fun saveImageToGallery(context: Context, uriStr: String?): Boolean {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) put(MediaStore.Images.Media.IS_PENDING, 1)
         }
         val outUri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return false
-        resolver.openInputStream(src)?.use { input ->
-            resolver.openOutputStream(outUri)?.use { output -> input.copyTo(output) }
-        } ?: return false
+        val input = resolver.openInputStream(src) ?: run {
+            resolver.delete(outUri, null, null)
+            return false
+        }
+        val output = resolver.openOutputStream(outUri) ?: run {
+            input.close()
+            resolver.delete(outUri, null, null)
+            return false
+        }
+        input.use { source -> output.use { target -> source.copyTo(target) } }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            values.clear()
-            values.put(MediaStore.Images.Media.IS_PENDING, 0)
-            resolver.update(outUri, values, null, null)
+            val published = ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }
+            if (resolver.update(outUri, published, null, null) <= 0) {
+                resolver.delete(outUri, null, null)
+                return false
+            }
         }
         true
     } catch (e: Exception) {
@@ -483,30 +492,36 @@ internal fun ChatMessageBubble(
         ) {
             when {
                 msg.isPhoto -> {
+                    var photoLoadFailed by remember(msg.id, msg.photoUri) { mutableStateOf(false) }
                     Box(
-                        Modifier.fillMaxWidth().height(180.dp).clip(RoundedCornerShape(12.dp)).background(PitchBlack)
-                            .clickable { msg.photoUri?.let { onOpenPhoto(it) } }
+                        Modifier.fillMaxWidth().height(180.dp).clip(RoundedCornerShape(12.dp))
+                            .background(Color(0xFF09090D))
+                            .clickable { msg.photoUri?.takeIf { it.isNotBlank() }?.let { onOpenPhoto(it) } }
                     ) {
-                        if (!msg.photoUri.isNullOrBlank()) {
+                        if (!msg.photoUri.isNullOrBlank() && !photoLoadFailed) {
                             AsyncImage(
                                 model = ImageRequest.Builder(context)
                                     .data(Uri.parse(msg.photoUri))
                                     .crossfade(true)
                                     .allowHardware(true)
                                     .build(),
-                                contentDescription = "Photo",
+                                contentDescription = "Chat photo preview",
                                 modifier = Modifier.fillMaxSize(),
-                                contentScale = ContentScale.Crop
+                                contentScale = ContentScale.Crop,
+                                onError = { photoLoadFailed = true }
                             )
                         } else {
                             Box(
-                                Modifier.fillMaxSize().background(Brush.linearGradient(listOf(peerTheme.avatarStart, peerTheme.avatarEnd))),
+                                Modifier.fillMaxSize().background(Color(0xFF20202A)),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Icon(Icons.Default.Image, null, tint = Color.Black.copy(alpha = 0.5f), modifier = Modifier.size(40.dp))
-                                    Text("Sample photo", color = Color.Black.copy(alpha = 0.7f), fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                                    Text("Pick Gallery for real preview", color = Color.Black.copy(alpha = 0.55f), fontSize = 11.sp)
+                                    Icon(Icons.Default.BrokenImage, null, tint = Color(0xFFD8D8E2), modifier = Modifier.size(34.dp))
+                                    Text(
+                                        if (msg.photoUri.isNullOrBlank()) "Photo unavailable" else "Couldn’t load photo",
+                                        color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium
+                                    )
+                                    Text("Tap to retry preview", color = Color(0xFFBFC0CC), fontSize = 11.sp)
                                 }
                             }
                         }
@@ -572,16 +587,27 @@ internal fun FullScreenPhotoPreview(
     onSave: () -> Unit
 ) {
     val context = LocalContext.current
+    var previewLoadFailed by remember(photoUri) { mutableStateOf(false) }
     Box(
-        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.94f)).clickable(onClick = onDismiss)
+        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.96f)).clickable(onClick = onDismiss)
             .statusBarsPadding().navigationBarsPadding()
     ) {
-        AsyncImage(
-            model = ImageRequest.Builder(context).data(Uri.parse(photoUri)).crossfade(true).build(),
-            contentDescription = "Full photo",
-            modifier = Modifier.fillMaxSize().padding(8.dp).clickable(enabled = false) {},
-            contentScale = ContentScale.Fit
-        )
+        if (!previewLoadFailed) {
+            AsyncImage(
+                model = ImageRequest.Builder(context).data(Uri.parse(photoUri)).crossfade(true).build(),
+                contentDescription = "Full-screen photo preview",
+                modifier = Modifier.fillMaxSize().padding(8.dp).clickable(enabled = false) {},
+                contentScale = ContentScale.Fit,
+                onError = { previewLoadFailed = true }
+            )
+        } else {
+            Text(
+                "Couldn’t load this photo",
+                color = Color.White,
+                fontSize = 16.sp,
+                modifier = Modifier.align(Alignment.Center)
+            )
+        }
         Row(
             Modifier.align(Alignment.TopEnd).padding(12.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
