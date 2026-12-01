@@ -56,6 +56,11 @@ import com.example.ui.theme.TextSecondary
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
 
 internal val PitchBlack = Color(0xFF0B0B0F)
 internal val CardCharcoal = Color(0xFF16161E)
@@ -111,11 +116,46 @@ fun MessagesScreen(onClose: () -> Unit, modifier: Modifier = Modifier) {
     var openChat by remember { mutableStateOf<DummyChat?>(null) }
     var inCallWith by remember { mutableStateOf<DummyChat?>(null) }
     var isVideoCall by remember { mutableStateOf(false) }
+    var isIncomingCall by remember { mutableStateOf(false) }
     var animType by remember { mutableStateOf(BgAnimType.RAINBOW_FLOW) }
     var palette by remember { mutableStateOf(BgPalette.AURORA) }
     var showBgPicker by remember { mutableStateOf(false) }
     val saveableStateHolder = rememberSaveableStateHolder()
     val messagesByChat = remember { mutableStateMapOf<String, SnapshotStateList<DummyChatMessage>>() }
+    val mainScope = rememberCoroutineScope()
+
+    // Foreground MVP incoming-call monitor: each recent real chat has a short-lived,
+    // authenticated signaling socket. This is not a substitute for FCM/background delivery.
+    LaunchedEffect(chatDocuments.map { it.chatId }) {
+        coroutineScope {
+            chatDocuments.filter { it.chatId.matches(Regex("^[a-fA-F0-9]{24}$")) }
+                .take(20)
+                .forEach { document ->
+                    launch {
+                        val credentials = repository.createCallCredentials(document.chatId, "voice").getOrNull()
+                            ?: return@launch
+                        val monitor = com.example.call.CallSignalingClient()
+                        monitor.connect(credentials.roomId, credentials.token, object : com.example.call.CallSignalingClient.Listener {
+                            override fun onEvent(event: org.json.JSONObject) {
+                                if (event.optString("type") != "invite" || event.optString("userId") == credentials.userId) return
+                                val chat = realChats.firstOrNull { it.id == document.chatId } ?: return
+                                val kind = event.optString("kind", "voice")
+                                mainScope.launch {
+                                    if (inCallWith == null) {
+                                        isIncomingCall = true
+                                        isVideoCall = kind == "video"
+                                        inCallWith = chat
+                                    }
+                                }
+                            }
+                            override fun onClosed(reason: String) = Unit
+                            override fun onFailure(error: Throwable) = Unit
+                        })
+                        awaitCancellation()
+                    }
+                }
+        }
+    }
     LaunchedEffect(chatDocuments) {
         chatDocuments.forEach { document ->
             if (document.chatId.isBlank()) return@forEach
@@ -138,12 +178,12 @@ fun MessagesScreen(onClose: () -> Unit, modifier: Modifier = Modifier) {
     }
     Box(modifier = modifier.fillMaxSize()) {
         when {
-            inCallWith != null -> ActiveCallScreen(inCallWith!!, isVideoCall, animType, palette) { inCallWith = null }
+            inCallWith != null -> ActiveCallScreen(inCallWith!!, isVideoCall, isIncomingCall, animType, palette) { inCallWith = null; isIncomingCall = false }
             openChat != null -> {
                 val chat = openChat!!
                 saveableStateHolder.SaveableStateProvider("chat:${chat.id}") {
                     ChatRoomScreen(chat, messagesByChat.getOrPut(chat.id) { mutableStateListOf() }, animType, palette, { openChat = null },
-                        { isVideoCall = false; inCallWith = chat }, { isVideoCall = true; inCallWith = chat }, { showBgPicker = true },
+                        { isVideoCall = false; isIncomingCall = false; inCallWith = chat }, { isVideoCall = true; isIncomingCall = false; inCallWith = chat }, { showBgPicker = true },
                         onSendText = { text -> repository.sendMessage(chat.id, text).getOrThrow() })
                 }
             }
@@ -416,7 +456,14 @@ private fun DaysLeftChip(days: Int) {
 }
 
 @Composable
-private fun ActiveCallScreen(peer: DummyChat, isVideo: Boolean, animType: BgAnimType, palette: BgPalette, onEnd: () -> Unit) {
-    CallScreen(peer.name, isVideo, animType, palette, onEnd)
+private fun ActiveCallScreen(peer: DummyChat, isVideo: Boolean, isIncoming: Boolean, animType: BgAnimType, palette: BgPalette, onEnd: () -> Unit) {
+    CallScreen(
+        chatId = peer.id,
+        peerUserId = peer.peerUserId,
+        peerName = peer.name,
+        isVideo = isVideo,
+        isIncoming = isIncoming,
+        onEnd = onEnd
+    )
 }
 
