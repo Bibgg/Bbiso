@@ -55,7 +55,7 @@ export class CallRoom extends DurableObject {
     return new Response(null, { status: 101, webSocket: client });
   }
 
-  webSocketMessage(sender, raw) {
+  async webSocketMessage(sender, raw) {
     let message;
     try { message = JSON.parse(raw); } catch { sender.send(JSON.stringify({ type: "error", message: "Invalid signaling payload" })); return; }
     const allowed = new Set(["join", "invite", "accept", "reject", "end", "offer", "answer", "ice", "participant-state", "reaction", "screen-share-state", "caption"]);
@@ -64,18 +64,22 @@ export class CallRoom extends DurableObject {
     const attachment = sender.deserializeAttachment() || {};
     if (message.type === "invite") {
       const payload = { type: "invite", kind: attachment.callKind || "voice", userId: attachment.userId, chatId: attachment.chatId };
-      this.ctx.storage.put("activeInvite", { payload, userId: attachment.userId, expiresAt: Date.now() + 60_000 });
+      await this.ctx.storage.put("activeInvite", { payload, userId: attachment.userId, expiresAt: Date.now() + 60_000 });
       this.broadcast(payload, sender);
       return;
     }
     if (message.type === "offer") {
       const payload = { type: "offer", sdp: String(message.sdp || ""), sdpType: "offer", userId: attachment.userId };
-      this.ctx.storage.put("pendingOffer", { payload, expiresAt: Date.now() + 60_000 });
+      await this.ctx.storage.put("pendingOffer", { payload, expiresAt: Date.now() + 60_000 });
       this.broadcast(payload, sender);
       return;
     }
     if (message.type === "end" || message.type === "reject") {
       this.broadcast({ ...message, userId: attachment.userId });
+      if (message.type === "reject") {
+        await this.ctx.storage.delete("activeInvite");
+        await this.ctx.storage.delete("pendingOffer");
+      }
       if (message.type === "end") {
         this.broadcast({ type: "room-ended", userId: attachment.userId });
         this.ctx.storage.delete("activeInvite");
@@ -84,6 +88,7 @@ export class CallRoom extends DurableObject {
       }
       return;
     }
+    if (message.type === "answer") await this.ctx.storage.delete("pendingOffer");
     this.broadcast({ ...message, userId: attachment.userId }, sender);
   }
 
