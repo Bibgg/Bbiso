@@ -127,7 +127,8 @@ internal fun ChatRoomScreen(
     onBack: () -> Unit,
     onAudioCall: () -> Unit,
     onVideoCall: () -> Unit,
-    onOpenBgPicker: () -> Unit
+    onOpenBgPicker: () -> Unit,
+    onSendText: suspend (String) -> Unit
 ) {
     var input by rememberSaveable(chat.id) { mutableStateOf("") }
     var showAttach by rememberSaveable(chat.id) { mutableStateOf(false) }
@@ -318,12 +319,14 @@ internal fun ChatRoomScreen(
                                     val photo = pendingPhotoUri
                                     val caption = input.trim()
                                     if (photo != null) {
-                                        messages.add(DummyChatMessage(id = "photo${System.currentTimeMillis()}", isPhoto = true, photoUri = photo, caption = caption.ifBlank { null }, isMine = true, time = "Now"))
-                                        pendingPhotoUri = null
+                                        showFb("Photo upload is not connected to the live chat API yet")
                                     } else if (caption.isNotBlank()) {
-                                        messages.add(DummyChatMessage(id = "t${System.currentTimeMillis()}", text = caption, isMine = true, time = "Now"))
+                                        scope.launch {
+                                            runCatching { onSendText(caption) }
+                                                .onSuccess { input = "" }
+                                                .onFailure { showFb(it.message ?: "Message could not be sent") }
+                                        }
                                     }
-                                    input = ""
                                 } else isRecording = !isRecording
                             },
                         contentAlignment = Alignment.Center
