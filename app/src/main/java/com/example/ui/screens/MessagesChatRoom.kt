@@ -1,10 +1,12 @@
 package com.example.ui.screens
 
 import android.content.ContentValues
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
+import android.provider.OpenableColumns
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -23,6 +25,7 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -47,6 +50,37 @@ import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import kotlinx.coroutines.launch
+
+private val FeedbackBg = Color(0xF2201630)
+private val FeedbackBorder = Color(0xFFA855F7)
+private val FeedbackText = Color(0xFFF5E9FF)
+
+/** Read DISPLAY_NAME + SIZE from a content Uri (GetContent / Openable). */
+internal fun readOpenableMeta(context: Context, uri: Uri): Pair<String, String> {
+    var name: String? = null
+    var sizeBytes: Long = -1L
+    try {
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
+            if (c.moveToFirst()) {
+                val ni = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                val si = c.getColumnIndex(OpenableColumns.SIZE)
+                if (ni >= 0) name = c.getString(ni)
+                if (si >= 0 && !c.isNull(si)) sizeBytes = c.getLong(si)
+            }
+        }
+    } catch (_: Exception) { }
+    if (name.isNullOrBlank()) {
+        name = uri.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':') ?: "file"
+        if (name.startsWith("msf:") || name.all { it.isDigit() || it == '-' }) name = "attachment"
+    }
+    val sizeLabel = when {
+        sizeBytes < 0L -> "—"
+        sizeBytes < 1024L -> "$sizeBytes B"
+        sizeBytes < 1024L * 1024L -> String.format("%.1f KB", sizeBytes / 1024.0)
+        else -> String.format("%.1f MB", sizeBytes / (1024.0 * 1024.0))
+    }
+    return name!! to sizeLabel
+}
 
 @Composable
 internal fun ChatRoomScreen(
@@ -73,20 +107,47 @@ internal fun ChatRoomScreen(
     fun showFb(msg: String) {
         scope.launch {
             snackbar.showSnackbar(msg)
-            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
         }
     }
 
     val galleryLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         uri?.let {
-            messages.add(DummyChatMessage(id = "g${System.currentTimeMillis()}", isPhoto = true, photoUri = it.toString(), isMine = true, time = "Now"))
+            try {
+                context.contentResolver.takePersistableUriPermission(
+                    it, Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            } catch (_: Exception) { }
+            messages.add(
+                DummyChatMessage(
+                    id = "g${System.currentTimeMillis()}",
+                    isPhoto = true,
+                    photoUri = it.toString(),
+                    isMine = true,
+                    time = "Now"
+                )
+            )
             showFb("Photo attached from Gallery")
         }
     }
     val fileLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         uri?.let {
-            val name = it.lastPathSegment?.substringAfterLast('/') ?: "file"
-            messages.add(DummyChatMessage(id = "f${System.currentTimeMillis()}", isFile = true, fileName = name, fileSize = "—", fileUri = it.toString(), isMine = true, time = "Now"))
+            try {
+                context.contentResolver.takePersistableUriPermission(
+                    it, Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            } catch (_: Exception) { }
+            val (name, sizeLabel) = readOpenableMeta(context, it)
+            messages.add(
+                DummyChatMessage(
+                    id = "f${System.currentTimeMillis()}",
+                    isFile = true,
+                    fileName = name,
+                    fileSize = sizeLabel,
+                    fileUri = it.toString(),
+                    isMine = true,
+                    time = "Now"
+                )
+            )
             showFb("File attached: $name")
         }
     }
@@ -97,12 +158,26 @@ internal fun ChatRoomScreen(
         } else showFb("Camera permission denied")
     }
     val locationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        messages.add(DummyChatMessage(id = "loc${System.currentTimeMillis()}", text = if (granted) "📍 Current location shared" else "📍 Location (permission denied — demo pin)", isMine = true, time = "Now"))
+        messages.add(
+            DummyChatMessage(
+                id = "loc${System.currentTimeMillis()}",
+                text = if (granted) "📍 Current location shared" else "📍 Location (permission denied — demo pin)",
+                isMine = true,
+                time = "Now"
+            )
+        )
         showFb(if (granted) "Location shared" else "Location permission denied — demo message added")
     }
     val contactPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickContact()) { uri: Uri? ->
         if (uri != null) {
-            messages.add(DummyChatMessage(id = "ct${System.currentTimeMillis()}", text = "👤 Contact shared", isMine = true, time = "Now"))
+            messages.add(
+                DummyChatMessage(
+                    id = "ct${System.currentTimeMillis()}",
+                    text = "👤 Contact shared",
+                    isMine = true,
+                    time = "Now"
+                )
+            )
             showFb("Contact attached")
         }
     }
@@ -134,14 +209,42 @@ internal fun ChatRoomScreen(
                         ChatMessageBubble(
                             msg = msg,
                             peerTheme = theme,
-                            onSavePhoto = { m -> showFb(if (saveImageToGallery(context, m.photoUri)) "Saved to Phone ✓" else "Could not save — pick a Gallery photo for real save") },
-                            onOpenFile = { m -> openUri(context, m.fileUri, m.fileName); showFb("Opening ${m.fileName ?: "file"}…") },
-                            onSaveFile = { m -> showFb(if (saveFileToDownloads(context, m.fileUri, m.fileName)) "Saved to Downloads ✓" else "Pick a real file via + → File to save") }
+                            onSavePhoto = { m ->
+                                showFb(if (saveImageToGallery(context, m.photoUri)) "Saved to Phone ✓" else "Could not save — pick a Gallery photo for real save")
+                            },
+                            onOpenFile = { m ->
+                                openUri(context, m.fileUri, m.fileName)
+                                showFb("Opening ${m.fileName ?: "file"}…")
+                            },
+                            onSaveFile = { m ->
+                                showFb(if (saveFileToDownloads(context, m.fileUri, m.fileName)) "Saved to Downloads ✓" else "Pick a real file via + → File to save")
+                            }
                         )
                         Spacer(Modifier.height(8.dp))
                     }
                 }
-                SnackbarHost(snackbar, modifier = Modifier.align(Alignment.BottomCenter).padding(8.dp))
+                SnackbarHost(
+                    hostState = snackbar,
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 12.dp, vertical = 10.dp)
+                ) { data ->
+                    Snackbar(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .border(1.dp, FeedbackBorder.copy(alpha = 0.65f), RoundedCornerShape(14.dp)),
+                        containerColor = FeedbackBg,
+                        contentColor = FeedbackText,
+                        actionContentColor = AccentPurple,
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Text(
+                            data.visuals.message,
+                            color = FeedbackText,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
             }
 
             Column(
@@ -160,11 +263,19 @@ internal fun ChatRoomScreen(
                         Icon(if (showAttach) Icons.Default.Close else Icons.Default.Add, "Attach", tint = theme.nameColor, modifier = Modifier.size(22.dp))
                     }
                     Spacer(Modifier.width(6.dp))
-                    Box(Modifier.size(36.dp).clip(CircleShape).background(PitchBlack).border(1.dp, DarkBorder, CircleShape).clickable { galleryLauncher.launch("image/*") }, contentAlignment = Alignment.Center) {
+                    Box(
+                        Modifier.size(36.dp).clip(CircleShape).background(PitchBlack).border(1.dp, DarkBorder, CircleShape)
+                            .clickable { galleryLauncher.launch("image/*") },
+                        contentAlignment = Alignment.Center
+                    ) {
                         Icon(Icons.Default.Image, "Gallery", tint = TextSecondary, modifier = Modifier.size(18.dp))
                     }
                     Spacer(Modifier.width(6.dp))
-                    Box(Modifier.size(36.dp).clip(CircleShape).background(PitchBlack).border(1.dp, DarkBorder, CircleShape).clickable { cameraPermission.launch(android.Manifest.permission.CAMERA) }, contentAlignment = Alignment.Center) {
+                    Box(
+                        Modifier.size(36.dp).clip(CircleShape).background(PitchBlack).border(1.dp, DarkBorder, CircleShape)
+                            .clickable { cameraPermission.launch(android.Manifest.permission.CAMERA) },
+                        contentAlignment = Alignment.Center
+                    ) {
                         Icon(Icons.Default.PhotoCamera, "Camera", tint = TextSecondary, modifier = Modifier.size(18.dp))
                     }
                     Spacer(Modifier.width(6.dp))
@@ -178,14 +289,20 @@ internal fun ChatRoomScreen(
                             value = input, onValueChange = { input = it }, singleLine = true,
                             textStyle = TextStyle(color = TextPrimary, fontSize = 14.sp),
                             cursorBrush = SolidColor(theme.nameColor), modifier = Modifier.weight(1f),
-                            decorationBox = { inner -> if (input.isEmpty()) Text("Message…", color = TextMuted, fontSize = 14.sp); inner() }
+                            decorationBox = { inner ->
+                                if (input.isEmpty()) Text("Message…", color = TextMuted, fontSize = 14.sp)
+                                inner()
+                            }
                         )
                     }
                     Spacer(Modifier.width(6.dp))
                     val canSend = input.isNotBlank()
                     Box(
                         Modifier.size(40.dp).clip(CircleShape)
-                            .background(if (canSend || isRecording) Brush.linearGradient(listOf(theme.avatarStart, theme.avatarEnd)) else Brush.linearGradient(listOf(CardCharcoal, CardCharcoal)))
+                            .background(
+                                if (canSend || isRecording) Brush.linearGradient(listOf(theme.avatarStart, theme.avatarEnd))
+                                else Brush.linearGradient(listOf(CardCharcoal, CardCharcoal))
+                            )
                             .border(1.dp, theme.nameColor.copy(alpha = 0.4f), CircleShape)
                             .clickable {
                                 if (canSend) {
@@ -196,7 +313,11 @@ internal fun ChatRoomScreen(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            when { canSend -> Icons.AutoMirrored.Filled.Send; isRecording -> Icons.Default.Stop; else -> Icons.Default.Mic },
+                            when {
+                                canSend -> Icons.AutoMirrored.Filled.Send
+                                isRecording -> Icons.Default.Stop
+                                else -> Icons.Default.Mic
+                            },
                             if (canSend) "Send" else "Voice",
                             tint = if (canSend || isRecording) OledBlack else TextSecondary,
                             modifier = Modifier.size(18.dp)
@@ -217,11 +338,23 @@ internal fun ChatRoomScreen(
                     "gallery" -> galleryLauncher.launch("image/*")
                     "camera" -> cameraPermission.launch(android.Manifest.permission.CAMERA)
                     "file" -> fileLauncher.launch("*/*")
-                    "audio" -> { isRecording = true; showFb("Voice note — demo UI") }
+                    "audio" -> {
+                        isRecording = true
+                        showFb("Voice note — demo UI")
+                    }
                     "location" -> locationPermission.launch(android.Manifest.permission.ACCESS_FINE_LOCATION)
                     "contacts" -> {
-                        try { contactPicker.launch(null) } catch (e: Exception) {
-                            messages.add(DummyChatMessage(id = "ct${System.currentTimeMillis()}", text = "👤 Contact shared (demo)", isMine = true, time = "Now"))
+                        try {
+                            contactPicker.launch(null)
+                        } catch (e: Exception) {
+                            messages.add(
+                                DummyChatMessage(
+                                    id = "ct${System.currentTimeMillis()}",
+                                    text = "👤 Contact shared (demo)",
+                                    isMine = true,
+                                    time = "Now"
+                                )
+                            )
                             showFb("Contacts picker unavailable — demo item added")
                         }
                     }
@@ -251,11 +384,8 @@ internal fun DummyMessage.toChatMsg() = DummyChatMessage(
     isMine = isMine, time = time
 )
 
-internal fun saveImageToGallery(context: android.content.Context, uriStr: String?): Boolean {
-    if (uriStr == null) {
-        Toast.makeText(context, "Sample photo — open Gallery to attach a real image", Toast.LENGTH_SHORT).show()
-        return false
-    }
+internal fun saveImageToGallery(context: Context, uriStr: String?): Boolean {
+    if (uriStr == null) return false
     return try {
         val src = Uri.parse(uriStr)
         val resolver = context.contentResolver
@@ -280,18 +410,16 @@ internal fun saveImageToGallery(context: android.content.Context, uriStr: String
     }
 }
 
-internal fun saveFileToDownloads(context: android.content.Context, uriStr: String?, fileName: String?): Boolean {
-    if (uriStr == null) {
-        Toast.makeText(context, "Sample file — pick a real file via + → File", Toast.LENGTH_SHORT).show()
-        return false
-    }
+internal fun saveFileToDownloads(context: Context, uriStr: String?, fileName: String?): Boolean {
+    if (uriStr == null) return false
     return try {
         val src = Uri.parse(uriStr)
         val resolver = context.contentResolver
-        val name = fileName ?: "OmniBox_${System.currentTimeMillis()}.bin"
+        val name = fileName?.takeIf { it.isNotBlank() && !it.startsWith("msf:") } ?: "OmniBox_${System.currentTimeMillis()}.bin"
+        val mime = resolver.getType(src) ?: "application/octet-stream"
         val values = ContentValues().apply {
             put(MediaStore.Downloads.DISPLAY_NAME, name)
-            put(MediaStore.Downloads.MIME_TYPE, "application/octet-stream")
+            put(MediaStore.Downloads.MIME_TYPE, mime)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) put(MediaStore.Downloads.IS_PENDING, 1)
         }
         val collection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
@@ -312,14 +440,16 @@ internal fun saveFileToDownloads(context: android.content.Context, uriStr: Strin
     }
 }
 
-internal fun openUri(context: android.content.Context, uriStr: String?, fileName: String?) {
+internal fun openUri(context: Context, uriStr: String?, fileName: String?) {
     if (uriStr == null) {
         Toast.makeText(context, "Sample ${fileName ?: "file"} — no real URI (demo)", Toast.LENGTH_SHORT).show()
         return
     }
     try {
+        val uri = Uri.parse(uriStr)
+        val mime = context.contentResolver.getType(uri) ?: "*/*"
         val intent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(Uri.parse(uriStr), "*/*")
+            setDataAndType(uri, mime)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         context.startActivity(Intent.createChooser(intent, "Open with"))
@@ -402,17 +532,24 @@ internal fun ChatMessageBubble(
         ) {
             when {
                 msg.isPhoto -> {
-                    Box(Modifier.fillMaxWidth().height(180.dp).clip(RoundedCornerShape(12.dp)).background(PitchBlack)) {
-                        if (msg.photoUri != null) {
+                    Box(
+                        Modifier.fillMaxWidth().height(180.dp).clip(RoundedCornerShape(12.dp)).background(PitchBlack)
+                    ) {
+                        if (!msg.photoUri.isNullOrBlank()) {
                             AsyncImage(
-                                model = ImageRequest.Builder(context).data(Uri.parse(msg.photoUri)).crossfade(true).build(),
+                                model = ImageRequest.Builder(context)
+                                    .data(Uri.parse(msg.photoUri))
+                                    .crossfade(true)
+                                    .build(),
                                 contentDescription = "Photo",
                                 modifier = Modifier.fillMaxSize(),
                                 contentScale = ContentScale.Crop
                             )
                         } else {
                             Box(
-                                Modifier.fillMaxSize().background(Brush.linearGradient(listOf(peerTheme.avatarStart, peerTheme.avatarEnd))),
+                                Modifier.fillMaxSize().background(
+                                    Brush.linearGradient(listOf(peerTheme.avatarStart, peerTheme.avatarEnd))
+                                ),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -428,29 +565,61 @@ internal fun ChatMessageBubble(
                         Box(
                             Modifier.clip(RoundedCornerShape(8.dp))
                                 .background(if (msg.isMine) Color.Black.copy(alpha = 0.25f) else peerTheme.nameColor.copy(alpha = 0.2f))
-                                .border(1.dp, if (msg.isMine) Color.White.copy(alpha = 0.5f) else peerTheme.nameColor.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
+                                .border(
+                                    1.dp,
+                                    if (msg.isMine) Color.White.copy(alpha = 0.5f) else peerTheme.nameColor.copy(alpha = 0.5f),
+                                    RoundedCornerShape(8.dp)
+                                )
                                 .clickable { onSavePhoto(msg) }
                                 .padding(horizontal = 10.dp, vertical = 5.dp)
                         ) {
-                            Text("Save to Phone", color = if (msg.isMine) Color.White else peerTheme.nameColor, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                "Save to Phone",
+                                color = if (msg.isMine) Color.White else peerTheme.nameColor,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
                         }
                         Spacer(Modifier.width(8.dp))
-                        Text("7d auto-delete", color = if (msg.isMine) Color.White.copy(alpha = 0.75f) else TextMuted, fontSize = 11.sp)
+                        Text(
+                            "7d auto-delete",
+                            color = if (msg.isMine) Color.White.copy(alpha = 0.75f) else TextMuted,
+                            fontSize = 11.sp
+                        )
                     }
                 }
                 msg.isFile -> {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(
                             Modifier.size(42.dp).clip(RoundedCornerShape(10.dp)).background(PitchBlack)
-                                .border(1.dp, if (msg.isMine) Color.White.copy(alpha = 0.35f) else peerTheme.nameColor.copy(alpha = 0.45f), RoundedCornerShape(10.dp)),
+                                .border(
+                                    1.dp,
+                                    if (msg.isMine) Color.White.copy(alpha = 0.35f) else peerTheme.nameColor.copy(alpha = 0.45f),
+                                    RoundedCornerShape(10.dp)
+                                ),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Default.InsertDriveFile, null, tint = if (msg.isMine) Color.White else peerTheme.nameColor, modifier = Modifier.size(22.dp))
+                            Icon(
+                                Icons.Default.InsertDriveFile, null,
+                                tint = if (msg.isMine) Color.White else peerTheme.nameColor,
+                                modifier = Modifier.size(22.dp)
+                            )
                         }
                         Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
-                            Text(msg.fileName ?: "File", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text("${msg.fileSize ?: "—"} · 7d auto-delete", color = Color.White.copy(alpha = 0.75f), fontSize = 11.sp)
+                            Text(
+                                msg.fileName ?: "File",
+                                color = Color.White,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                "${msg.fileSize ?: "—"} · 7d auto-delete",
+                                color = Color.White.copy(alpha = 0.75f),
+                                fontSize = 11.sp
+                            )
                         }
                     }
                     Spacer(Modifier.height(8.dp))
