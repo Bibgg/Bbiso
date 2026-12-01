@@ -150,11 +150,28 @@ data class OmniStoryDocument(
     }
 }
 
+data class OmniChatPeer(
+    val id: String = "",
+    val uid: String = "",
+    val name: String = "",
+    val handle: String = "",
+    val avatarUrl: String = ""
+)
+
 data class OmniChatDocument(
     val chatId: String = "",
     val participants: List<String> = emptyList(),
     val lastMessage: String = "",
-    val updatedAt: Date? = null
+    val updatedAt: Date? = null,
+    val otherUser: OmniChatPeer? = null
+)
+
+data class CallCredentials(
+    val token: String,
+    val roomId: String,
+    val userId: String,
+    val participantIds: List<String>,
+    val kind: String
 )
 
 data class OmniChatMessageDocument(
