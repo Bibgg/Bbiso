@@ -30,6 +30,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -125,11 +127,26 @@ fun MessagesScreen(onClose: () -> Unit, modifier: Modifier = Modifier) {
     var animType by remember { mutableStateOf(BgAnimType.RAINBOW_FLOW) }
     var palette by remember { mutableStateOf(BgPalette.AURORA) }
     var showBgPicker by remember { mutableStateOf(false) }
+    val saveableStateHolder = rememberSaveableStateHolder()
+    val messagesByChat = remember {
+        mutableStateMapOf<String, SnapshotStateList<DummyChatMessage>>().apply {
+            sampleChats.forEach { chat ->
+                put(chat.id, mutableStateListOf<DummyChatMessage>().apply {
+                    sampleMessages.forEach { add(it.toChatMsg()) }
+                })
+            }
+        }
+    }
     Box(modifier = modifier.fillMaxSize()) {
         when {
             inCallWith != null -> ActiveCallScreen(inCallWith!!, isVideoCall, animType, palette) { inCallWith = null }
-            openChat != null -> ChatRoomScreen(openChat!!, animType, palette, { openChat = null },
-                { isVideoCall = false; inCallWith = openChat }, { isVideoCall = true; inCallWith = openChat }, { showBgPicker = true })
+            openChat != null -> {
+                val chat = openChat!!
+                saveableStateHolder.SaveableStateProvider("chat:${chat.id}") {
+                    ChatRoomScreen(chat, messagesByChat.getValue(chat.id), animType, palette, { openChat = null },
+                        { isVideoCall = false; inCallWith = chat }, { isVideoCall = true; inCallWith = chat }, { showBgPicker = true })
+                }
+            }
             else -> MessagesInbox(activeTab, { activeTab = it }, searchQuery, { searchQuery = it }, onClose,
                 { openChat = it }, { chat, video -> isVideoCall = video; inCallWith = chat }, animType, palette, { showBgPicker = true })
         }
