@@ -83,7 +83,7 @@ private fun paletteColors(p: BgPalette): List<Color> = when (p) {
     BgPalette.MINT -> listOf(Color(0xFF10B981), Color(0xFF34D399), Color(0xFF22D3EE), Color(0xFF6EE7B7))
 }
 
-data class DummyChat(val id: String, val name: String, val avatarUrl: String? = null, val lastMessage: String, val timeLabel: String, val daysLeft: Int, val unread: Int = 0, val isOnline: Boolean = false)
+data class DummyChat(val id: String, val name: String, val avatarUrl: String? = null, val lastMessage: String, val timeLabel: String, val daysLeft: Int, val unread: Int = 0, val isOnline: Boolean = false, val peerUserId: String = "")
 enum class MessagesTab { CHATS, CALLS }
 
 @Composable
@@ -101,7 +101,8 @@ fun MessagesScreen(onClose: () -> Unit, modifier: Modifier = Modifier) {
                 avatarUrl = peer.avatarUrl,
                 lastMessage = document.lastMessage,
                 timeLabel = document.updatedAt?.let { java.text.SimpleDateFormat("h:mm a", java.util.Locale.getDefault()).format(it) } ?: "",
-                daysLeft = 0
+                daysLeft = 0,
+                peerUserId = peer.id
             )
         }
     }
