@@ -276,7 +276,24 @@ class OmniBackendRepository(private val context: Context) {
             if (isForeground()) try {
                 val items = api.request("/api/chats").optJSONArray("items") ?: JSONArray()
                 emit((0 until items.length()).mapNotNull { i ->
-                    items.optJSONObject(i)?.let { OmniChatDocument(it.optString("chatId"), it.optJSONArray("participants").strings(), it.optString("lastMessage"), date(it, "updatedAt")) }
+                    items.optJSONObject(i)?.let { item ->
+                        val peer = item.optJSONObject("otherUser")?.let { user ->
+                            com.example.data.model.OmniChatPeer(
+                                id = user.optString("id"),
+                                uid = user.optString("uid"),
+                                name = user.optString("name"),
+                                handle = user.optString("handle"),
+                                avatarUrl = user.optString("avatarUrl")
+                            )
+                        }
+                        OmniChatDocument(
+                            chatId = item.optString("chatId"),
+                            participants = item.optJSONArray("participants").strings(),
+                            lastMessage = item.optString("lastMessage"),
+                            updatedAt = date(item, "updatedAt"),
+                            otherUser = peer
+                        )
+                    }
                 })
             } catch (e: CancellationException) { throw e } catch (_: Exception) { /* keep last chats */ }
             delay(25_000)
@@ -294,6 +311,30 @@ class OmniBackendRepository(private val context: Context) {
             delay(10_000)
         }
     }
+
+    suspend fun createCallCredentials(chatId: String, kind: String): Result<com.example.data.model.CallCredentials> = try {
+        require(chatId.matches(Regex("^[a-fA-F0-9]{24}$"))) { "This chat has no valid server chat ID" }
+        require(kind in setOf("voice", "video", "group")) { "Unsupported call type" }
+        val response = api.request(
+            "/api/calls/token",
+            "POST",
+            JSONObject().put("chatId", chatId).put("kind", kind)
+        )
+        val participants = response.optJSONArray("participantIds").strings()
+        val credentials = com.example.data.model.CallCredentials(
+            token = response.optString("token"),
+            roomId = response.optString("roomId"),
+            userId = response.optString("userId"),
+            participantIds = participants,
+            kind = response.optString("kind")
+        )
+        if (credentials.token.isBlank() || credentials.roomId != chatId ||
+            credentials.userId.isBlank() || credentials.participantIds.size < 2 ||
+            credentials.userId !in credentials.participantIds) {
+            throw IllegalStateException("Call server returned incomplete or mismatched participant credentials")
+        }
+        Result.success(credentials)
+    } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
 
     suspend fun sendMessage(chatId: String, text: String, mediaUrl: String = ""): Result<Unit> = try {
         api.request("/api/chats/$chatId/messages", "POST", JSONObject().put("text", text).put("mediaUrl", mediaUrl))
