@@ -120,8 +120,8 @@ internal fun createCameraImageUri(context: Context): Uri {
 
 @Composable
 internal fun ChatRoomScreen(
-    chat: DummyChat,
-    messages: androidx.compose.runtime.snapshots.SnapshotStateList<DummyChatMessage>,
+    chat: ChatUiModel,
+    messages: androidx.compose.runtime.snapshots.SnapshotStateList<ChatMessageUiModel>,
     animType: BgAnimType,
     palette: BgPalette,
     onBack: () -> Unit,
@@ -156,7 +156,7 @@ internal fun ChatRoomScreen(
         uri?.let {
             try { context.contentResolver.takePersistableUriPermission(it, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
             val (name, sizeLabel) = readOpenableMeta(context, it)
-            messages.add(DummyChatMessage(id = "f${System.currentTimeMillis()}", isFile = true, fileName = name, fileSize = sizeLabel, fileUri = it.toString(), isMine = true, time = "Now"))
+            messages.add(ChatMessageUiModel(id = "f${System.currentTimeMillis()}", isFile = true, fileName = name, fileSize = sizeLabel, fileUri = it.toString(), isMine = true, time = "Now"))
             showFb("File attached: $name")
         }
     }
@@ -182,12 +182,12 @@ internal fun ChatRoomScreen(
         } else showFb("Camera permission denied")
     }
     val locationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        messages.add(DummyChatMessage(id = "loc${System.currentTimeMillis()}", text = if (granted) "📍 Current location shared" else "📍 Location (permission denied — demo pin)", isMine = true, time = "Now"))
+        messages.add(ChatMessageUiModel(id = "loc${System.currentTimeMillis()}", text = if (granted) "📍 Current location shared" else "📍 Location (permission denied — demo pin)", isMine = true, time = "Now"))
         showFb(if (granted) "Location shared" else "Location permission denied — demo message added")
     }
     val contactPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickContact()) { uri: Uri? ->
         if (uri != null) {
-            messages.add(DummyChatMessage(id = "ct${System.currentTimeMillis()}", text = "👤 Contact shared", isMine = true, time = "Now"))
+            messages.add(ChatMessageUiModel(id = "ct${System.currentTimeMillis()}", text = "👤 Contact shared", isMine = true, time = "Now"))
             showFb("Contact attached")
         }
     }
@@ -357,7 +357,7 @@ internal fun ChatRoomScreen(
                     "location" -> locationPermission.launch(android.Manifest.permission.ACCESS_FINE_LOCATION)
                     "contacts" -> {
                         try { contactPicker.launch(null) } catch (e: Exception) {
-                            messages.add(DummyChatMessage(id = "ct${System.currentTimeMillis()}", text = "👤 Contact shared (demo)", isMine = true, time = "Now"))
+                            messages.add(ChatMessageUiModel(id = "ct${System.currentTimeMillis()}", text = "👤 Contact shared (demo)", isMine = true, time = "Now"))
                             showFb("Contacts picker unavailable — demo item added")
                         }
                     }
@@ -384,7 +384,7 @@ internal fun ChatRoomScreen(
     }
 }
 
-internal data class DummyChatMessage(
+internal data class ChatMessageUiModel(
     val id: String,
     val text: String? = null,
     val isPhoto: Boolean = false,
@@ -396,12 +396,6 @@ internal data class DummyChatMessage(
     val fileUri: String? = null,
     val isMine: Boolean = false,
     val time: String = ""
-)
-
-internal fun DummyMessage.toChatMsg() = DummyChatMessage(
-    id = id, text = text, isPhoto = isPhoto, photoUri = photoUri,
-    isFile = isFile, fileName = fileName, fileSize = fileSize,
-    isMine = isMine, time = time
 )
 
 internal fun saveImageToGallery(context: Context, uriStr: String?): Boolean {
@@ -555,11 +549,11 @@ internal fun AttachmentSheet(theme: UserColorTheme, onDismiss: () -> Unit, onPic
 
 @Composable
 internal fun ChatMessageBubble(
-    msg: DummyChatMessage,
+    msg: ChatMessageUiModel,
     peerTheme: UserColorTheme,
-    onSavePhoto: (DummyChatMessage) -> Boolean,
-    onOpenFile: (DummyChatMessage) -> Unit,
-    onSaveFile: (DummyChatMessage) -> Boolean,
+    onSavePhoto: (ChatMessageUiModel) -> Boolean,
+    onOpenFile: (ChatMessageUiModel) -> Unit,
+    onSaveFile: (ChatMessageUiModel) -> Boolean,
     onOpenPhoto: (String) -> Unit = {}
 ) {
     val align = if (msg.isMine) Alignment.CenterEnd else Alignment.CenterStart
