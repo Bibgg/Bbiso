@@ -91,7 +91,7 @@ private fun paletteColors(p: BgPalette): List<Color> = when (p) {
     BgPalette.MINT -> listOf(Color(0xFF10B981), Color(0xFF34D399), Color(0xFF22D3EE), Color(0xFF6EE7B7))
 }
 
-data class DummyChat(val id: String, val name: String, val avatarUrl: String? = null, val lastMessage: String, val timeLabel: String, val daysLeft: Int, val unread: Int = 0, val isOnline: Boolean = false, val peerUserId: String = "")
+data class ChatUiModel(val id: String, val name: String, val avatarUrl: String? = null, val lastMessage: String, val timeLabel: String, val daysLeft: Int, val unread: Int = 0, val isOnline: Boolean = false, val peerUserId: String = "")
 enum class MessagesTab { CHATS, CALLS }
 
 @Composable
@@ -103,7 +103,7 @@ fun MessagesScreen(onClose: () -> Unit, modifier: Modifier = Modifier) {
         chatDocuments.mapNotNull { document ->
             val peer = document.otherUser ?: return@mapNotNull null
             if (document.chatId.isBlank() || peer.uid.isBlank()) return@mapNotNull null
-            DummyChat(
+            ChatUiModel(
                 id = document.chatId,
                 name = peer.name.ifBlank { peer.handle.ifBlank { "Bbiso user" } },
                 avatarUrl = peer.avatarUrl,
@@ -116,15 +116,15 @@ fun MessagesScreen(onClose: () -> Unit, modifier: Modifier = Modifier) {
     }
     var activeTab by remember { mutableStateOf(MessagesTab.CHATS) }
     var searchQuery by remember { mutableStateOf("") }
-    var openChat by remember { mutableStateOf<DummyChat?>(null) }
-    var inCallWith by remember { mutableStateOf<DummyChat?>(null) }
+    var openChat by remember { mutableStateOf<ChatUiModel?>(null) }
+    var inCallWith by remember { mutableStateOf<ChatUiModel?>(null) }
     var isVideoCall by remember { mutableStateOf(false) }
     var isIncomingCall by remember { mutableStateOf(false) }
     var animType by remember { mutableStateOf(BgAnimType.RAINBOW_FLOW) }
     var palette by remember { mutableStateOf(BgPalette.AURORA) }
     var showBgPicker by remember { mutableStateOf(false) }
     val saveableStateHolder = rememberSaveableStateHolder()
-    val messagesByChat = remember { mutableStateMapOf<String, SnapshotStateList<DummyChatMessage>>() }
+    val messagesByChat = remember { mutableStateMapOf<String, SnapshotStateList<ChatMessageUiModel>>() }
     val mainScope = rememberCoroutineScope()
 
     // Foreground MVP incoming-call monitor: each recent real chat has a short-lived,
@@ -174,7 +174,7 @@ fun MessagesScreen(onClose: () -> Unit, modifier: Modifier = Modifier) {
                     repository.observeMessages(document.chatId).collect { serverMessages ->
                         val target = messagesByChat.getOrPut(document.chatId) { mutableStateListOf() }
                         val converted = serverMessages.map { message ->
-                            DummyChatMessage(
+                            ChatMessageUiModel(
                                 id = message.messageId,
                                 text = message.text,
                                 isPhoto = message.mediaUrl.isNotBlank(),
@@ -343,9 +343,9 @@ internal fun ColorfulAvatar(name: String, size: Dp, showOnline: Boolean = false)
 @Composable
 private fun MessagesInbox(
     activeTab: MessagesTab, onTabChange: (MessagesTab) -> Unit, searchQuery: String, onSearchChange: (String) -> Unit,
-    onClose: () -> Unit, onOpenChat: (DummyChat) -> Unit, onStartCall: (DummyChat, Boolean) -> Unit,
+    onClose: () -> Unit, onOpenChat: (ChatUiModel) -> Unit, onStartCall: (ChatUiModel, Boolean) -> Unit,
     animType: BgAnimType, palette: BgPalette, onOpenBgPicker: () -> Unit,
-    chats: List<DummyChat>
+    chats: List<ChatUiModel>
 ) {
     Box(Modifier.fillMaxSize()) {
         AnimatedMessagesBackground(animType, palette)
@@ -413,7 +413,7 @@ private fun PrivacyBanner(modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun ChatListItem(chat: DummyChat, onClick: () -> Unit) {
+private fun ChatListItem(chat: ChatUiModel, onClick: () -> Unit) {
     val theme = themeFor(chat.name)
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).clip(RoundedCornerShape(14.dp))
         .background(CardCharcoal.copy(alpha = 0.92f)).border(1.dp, theme.nameColor.copy(alpha = 0.4f), RoundedCornerShape(14.dp))
@@ -439,38 +439,12 @@ private fun ChatListItem(chat: DummyChat, onClick: () -> Unit) {
 }
 
 @Composable
-private fun CallListItem(call: DummyCall, onClick: () -> Unit) {
-    val theme = themeFor(call.name)
-    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).clip(RoundedCornerShape(14.dp))
-        .background(CardCharcoal.copy(alpha = 0.92f)).border(1.dp, theme.nameColor.copy(alpha = 0.4f), RoundedCornerShape(14.dp))
-        .clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        ColorfulAvatar(call.name, 48.dp)
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(call.name, color = theme.nameColor, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.height(2.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                val dirIcon = when (call.direction) { "missed" -> Icons.Default.CallEnd; "incoming" -> Icons.Default.CallReceived; else -> Icons.Default.CallMade }
-                val dirColor = if (call.direction == "missed") Color(0xFFEF4444) else TextMuted
-                Icon(dirIcon, null, tint = dirColor, modifier = Modifier.size(14.dp))
-                Spacer(Modifier.width(4.dp))
-                Text(buildString { append(if (call.type == "video") "Video" else "Audio"); append(" · "); append(call.timeLabel); call.duration?.let { append(" · $it") } },
-                    color = if (call.direction == "missed") Color(0xFFEF4444) else TextSecondary, fontSize = 12.sp)
-            }
-            Spacer(Modifier.height(4.dp))
-            DaysLeftChip(call.daysLeft)
-        }
-        IconButton(onClick = onClick) { Icon(if (call.type == "video") Icons.Default.Videocam else Icons.Default.Call, "Call again", tint = theme.nameColor) }
-    }
-}
-
-@Composable
 private fun DaysLeftChip(days: Int) {
     Text(when { days <= 0 -> "Expires soon"; days == 1 -> "1d left"; else -> "${days}d left" }, color = AccentPurpleAlt, fontSize = 11.sp, fontWeight = FontWeight.Medium)
 }
 
 @Composable
-private fun ActiveCallScreen(peer: DummyChat, isVideo: Boolean, isIncoming: Boolean, animType: BgAnimType, palette: BgPalette, onEnd: () -> Unit) {
+private fun ActiveCallScreen(peer: ChatUiModel, isVideo: Boolean, isIncoming: Boolean, animType: BgAnimType, palette: BgPalette, onEnd: () -> Unit) {
     CallScreen(
         chatId = peer.id,
         peerUserId = peer.peerUserId,
