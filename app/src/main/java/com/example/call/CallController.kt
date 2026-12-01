@@ -12,7 +12,7 @@ import org.webrtc.SessionDescription
 
 /** Coordinates call lifecycle; transport, RTC media, and UI state remain independently testable. */
 class CallController(
-    context: Context,
+    private val context: Context,
     private val signaling: CallSignalingClient
 ) {
     private val _state = MutableStateFlow(CallUiState())
