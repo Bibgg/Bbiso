@@ -115,8 +115,9 @@ internal fun CallScreen(
     }
 
     LaunchedEffect(state.startedAtMillis, state.status) {
-        while (state.status == CallStatus.CONNECTED && state.startedAtMillis != null) {
-            elapsedSeconds = TimeUnit.MILLISECONDS.toSeconds(System.currentTimeMillis() - state.startedAtMillis).toInt().coerceAtLeast(0)
+        val connectedAt = state.startedAtMillis
+        while (state.status == CallStatus.CONNECTED && connectedAt != null) {
+            elapsedSeconds = TimeUnit.MILLISECONDS.toSeconds(System.currentTimeMillis() - connectedAt).toInt().coerceAtLeast(0)
             delay(1000)
         }
     }
