@@ -71,11 +71,8 @@ private val themeMint = UserColorTheme(Color(0xFF34D399), Color(0xFF10B981), Col
 private val themeCoral = UserColorTheme(Color(0xFFFB7185), Color(0xFFF43F5E), Color(0xFFFDA4AF))
 private val themeViolet = UserColorTheme(Color(0xFFC084FC), Color(0xFFA855F7), Color(0xFFDDD6FE))
 private val themeSky = UserColorTheme(Color(0xFF38BDF8), Color(0xFF0EA5E9), Color(0xFF7DD3FC))
-private val userThemes = mapOf(
-    "Aarav Sharma" to themeCyan, "Priya N." to themeMagenta, "Rohan K." to themeAmber,
-    "Meera" to themeMint, "Dev Studio" to themeCoral, "Sneha" to themeViolet, "Kabir" to themeSky
-)
-internal fun themeFor(name: String) = userThemes[name] ?: themeViolet
+private val userThemes = emptyMap<String, UserColorTheme>()
+internal fun themeFor(name: String) = themeViolet
 
 enum class BgAnimType { RAINBOW_FLOW, AURORA_WAVE, SOFT_PULSE }
 enum class BgPalette { AURORA, RAINBOW, SUNSET, MINT }
@@ -87,38 +84,27 @@ private fun paletteColors(p: BgPalette): List<Color> = when (p) {
 }
 
 data class DummyChat(val id: String, val name: String, val avatarUrl: String? = null, val lastMessage: String, val timeLabel: String, val daysLeft: Int, val unread: Int = 0, val isOnline: Boolean = false)
-data class DummyMessage(val id: String, val text: String? = null, val isPhoto: Boolean = false, val photoUri: String? = null, val isFile: Boolean = false, val fileName: String? = null, val fileSize: String? = null, val isMine: Boolean, val time: String)
-data class DummyCall(val id: String, val name: String, val avatarUrl: String? = null, val type: String, val direction: String, val timeLabel: String, val duration: String? = null, val daysLeft: Int)
-
-private val sampleChats = listOf(
-    DummyChat("1", "Aarav Sharma", null, "Kal milte hain?", "2m", 6, unread = 2, isOnline = true),
-    DummyChat("2", "Priya N.", null, "Photo bheji thi 📸", "18m", 5),
-    DummyChat("3", "Rohan K.", null, "Call miss ho gaya tha", "1h", 4, unread = 1),
-    DummyChat("4", "Meera", null, "Ok, noted 👍", "3h", 6),
-    DummyChat("5", "Dev Studio", null, "Design ready hai", "Yesterday", 3),
-    DummyChat("6", "Sneha", null, "Voice note suno", "Yesterday", 2, isOnline = true),
-    DummyChat("7", "Kabir", null, "Location share kiya", "2d", 1)
-)
-internal val sampleMessages = listOf(
-    DummyMessage("m1", "Hey! Kaisa hai?", isMine = false, time = "10:12"),
-    DummyMessage("m2", "Sab theek, tu bata", isMine = true, time = "10:13"),
-    DummyMessage("m3", null, isPhoto = true, isMine = false, time = "10:15"),
-    DummyMessage("m4", "Nice shot 🔥", isMine = true, time = "10:16"),
-    DummyMessage("m5", null, isFile = true, fileName = "app-debug.apk", fileSize = "28.4 MB", isMine = true, time = "10:17"),
-    DummyMessage("m6", "Kal milte hain?", isMine = false, time = "10:18"),
-    DummyMessage("m7", "Haan, 6 baje cafe", isMine = true, time = "10:19")
-)
-private val sampleCalls = listOf(
-    DummyCall("c1", "Aarav Sharma", null, "video", "outgoing", "12m", "4:22", 6),
-    DummyCall("c2", "Priya N.", null, "audio", "incoming", "1h", "2:05", 5),
-    DummyCall("c3", "Rohan K.", null, "audio", "missed", "3h", null, 4),
-    DummyCall("c4", "Meera", null, "video", "outgoing", "Yesterday", "11:40", 6),
-    DummyCall("c5", "Sneha", null, "audio", "incoming", "2d", "0:48", 2)
-)
 enum class MessagesTab { CHATS, CALLS }
 
 @Composable
 fun MessagesScreen(onClose: () -> Unit, modifier: Modifier = Modifier) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val repository = remember(context) { com.example.data.firebase.OmniBackendRepository(context) }
+    val chatDocuments by repository.observeUserChats().collectAsState(initial = emptyList())
+    val realChats = remember(chatDocuments) {
+        chatDocuments.mapNotNull { document ->
+            val peer = document.otherUser ?: return@mapNotNull null
+            if (document.chatId.isBlank() || peer.uid.isBlank()) return@mapNotNull null
+            DummyChat(
+                id = document.chatId,
+                name = peer.name.ifBlank { peer.handle.ifBlank { "Bbiso user" } },
+                avatarUrl = peer.avatarUrl,
+                lastMessage = document.lastMessage,
+                timeLabel = document.updatedAt?.let { java.text.SimpleDateFormat("h:mm a", java.util.Locale.getDefault()).format(it) } ?: "",
+                daysLeft = 0
+            )
+        }
+    }
     var activeTab by remember { mutableStateOf(MessagesTab.CHATS) }
     var searchQuery by remember { mutableStateOf("") }
     var openChat by remember { mutableStateOf<DummyChat?>(null) }
@@ -128,12 +114,24 @@ fun MessagesScreen(onClose: () -> Unit, modifier: Modifier = Modifier) {
     var palette by remember { mutableStateOf(BgPalette.AURORA) }
     var showBgPicker by remember { mutableStateOf(false) }
     val saveableStateHolder = rememberSaveableStateHolder()
-    val messagesByChat = remember {
-        mutableStateMapOf<String, SnapshotStateList<DummyChatMessage>>().apply {
-            sampleChats.forEach { chat ->
-                put(chat.id, mutableStateListOf<DummyChatMessage>().apply {
-                    sampleMessages.forEach { add(it.toChatMsg()) }
-                })
+    val messagesByChat = remember { mutableStateMapOf<String, SnapshotStateList<DummyChatMessage>>() }
+    LaunchedEffect(chatDocuments) {
+        chatDocuments.forEach { document ->
+            if (document.chatId.isBlank()) return@forEach
+            repository.observeMessages(document.chatId).collect { serverMessages ->
+                val target = messagesByChat.getOrPut(document.chatId) { mutableStateListOf() }
+                val converted = serverMessages.map { message ->
+                    DummyChatMessage(
+                        id = message.messageId,
+                        text = message.text,
+                        isPhoto = message.mediaUrl.isNotBlank(),
+                        photoUri = message.mediaUrl.takeIf { it.isNotBlank() },
+                        isMine = message.senderUid == com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid,
+                        time = message.createdAt?.let { java.text.SimpleDateFormat("h:mm a", java.util.Locale.getDefault()).format(it) } ?: ""
+                    )
+                }
+                target.clear()
+                target.addAll(converted)
             }
         }
     }
@@ -143,12 +141,13 @@ fun MessagesScreen(onClose: () -> Unit, modifier: Modifier = Modifier) {
             openChat != null -> {
                 val chat = openChat!!
                 saveableStateHolder.SaveableStateProvider("chat:${chat.id}") {
-                    ChatRoomScreen(chat, messagesByChat.getValue(chat.id), animType, palette, { openChat = null },
-                        { isVideoCall = false; inCallWith = chat }, { isVideoCall = true; inCallWith = chat }, { showBgPicker = true })
+                    ChatRoomScreen(chat, messagesByChat.getOrPut(chat.id) { mutableStateListOf() }, animType, palette, { openChat = null },
+                        { isVideoCall = false; inCallWith = chat }, { isVideoCall = true; inCallWith = chat }, { showBgPicker = true },
+                        onSendText = { text -> repository.sendMessage(chat.id, text).getOrThrow() })
                 }
             }
             else -> MessagesInbox(activeTab, { activeTab = it }, searchQuery, { searchQuery = it }, onClose,
-                { openChat = it }, { chat, video -> isVideoCall = video; inCallWith = chat }, animType, palette, { showBgPicker = true })
+                { openChat = it }, { chat, video -> isVideoCall = video; inCallWith = chat }, animType, palette, { showBgPicker = true }, realChats)
         }
         if (showBgPicker) BgStylePicker(animType, palette, { animType = it }, { palette = it }) { showBgPicker = false }
     }
@@ -290,7 +289,8 @@ internal fun ColorfulAvatar(name: String, size: Dp, showOnline: Boolean = false)
 private fun MessagesInbox(
     activeTab: MessagesTab, onTabChange: (MessagesTab) -> Unit, searchQuery: String, onSearchChange: (String) -> Unit,
     onClose: () -> Unit, onOpenChat: (DummyChat) -> Unit, onStartCall: (DummyChat, Boolean) -> Unit,
-    animType: BgAnimType, palette: BgPalette, onOpenBgPicker: () -> Unit
+    animType: BgAnimType, palette: BgPalette, onOpenBgPicker: () -> Unit,
+    chats: List<DummyChat>
 ) {
     Box(Modifier.fillMaxSize()) {
         AnimatedMessagesBackground(animType, palette)
@@ -319,20 +319,16 @@ private fun MessagesInbox(
             AnimatedContent(activeTab, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "messagesTab") { tab ->
                 when (tab) {
                     MessagesTab.CHATS -> {
-                        val filtered = sampleChats.filter { searchQuery.isBlank() || it.name.contains(searchQuery, true) || it.lastMessage.contains(searchQuery, true) }
+                        val filtered = chats.filter { searchQuery.isBlank() || it.name.contains(searchQuery, true) || it.lastMessage.contains(searchQuery, true) }
                         LazyColumn(contentPadding = PaddingValues(bottom = 24.dp), modifier = Modifier.fillMaxSize()) {
                             items(filtered, key = { it.id }) { ChatListItem(it) { onOpenChat(it) } }
                         }
                     }
                     MessagesTab.CALLS -> {
-                        val filtered = sampleCalls.filter { searchQuery.isBlank() || it.name.contains(searchQuery, true) }
-                        LazyColumn(contentPadding = PaddingValues(bottom = 24.dp), modifier = Modifier.fillMaxSize()) {
-                            items(filtered, key = { it.id }) { call ->
-                                CallListItem(call) {
-                                    val chat = sampleChats.find { it.name == call.name } ?: DummyChat(call.id, call.name, call.avatarUrl, "", "", call.daysLeft)
-                                    onStartCall(chat, call.type == "video")
-                                }
-                            }
+                        Column(Modifier.fillMaxSize().padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                            Text("No call history yet", color = TextPrimary, fontWeight = FontWeight.SemiBold)
+                            Spacer(Modifier.height(6.dp))
+                            Text("Calls made from your real chats will appear here.", color = TextSecondary, fontSize = 12.sp)
                         }
                     }
                 }
