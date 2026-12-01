@@ -14,6 +14,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -103,6 +107,7 @@ internal fun ChatRoomScreen(
     var showAttach by remember { mutableStateOf(false) }
     var isRecording by remember { mutableStateOf(false) }
     var fullscreenPhotoUri by remember { mutableStateOf<String?>(null) }
+    var pendingPhotoUri by remember { mutableStateOf<String?>(null) }
     val theme = themeFor(chat.name)
     val messages = remember { mutableStateListOf<DummyChatMessage>() }
     LaunchedEffect(Unit) {
@@ -118,9 +123,8 @@ internal fun ChatRoomScreen(
 
     val galleryLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         uri?.let {
-            try { context.contentResolver.takePersistableUriPermission(it, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
-            messages.add(DummyChatMessage(id = "g${System.currentTimeMillis()}", isPhoto = true, photoUri = it.toString(), isMine = true, time = "Now"))
-            showFb("Photo attached from Gallery")
+            pendingPhotoUri = it.toString()
+            showFb("Photo ready — tap Send when you’re ready")
         }
     }
     val fileLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
@@ -136,8 +140,8 @@ internal fun ChatRoomScreen(
         val uri = pendingCameraUri
         pendingCameraUri = null
         if (success && uri != null) {
-            messages.add(DummyChatMessage(id = "cam${System.currentTimeMillis()}", isPhoto = true, photoUri = uri.toString(), isMine = true, time = "Now"))
-            showFb("Photo captured from Camera")
+            pendingPhotoUri = uri.toString()
+            showFb("Photo ready — tap Send when you’re ready")
         } else showFb("Camera capture cancelled")
     }
     val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -220,6 +224,20 @@ internal fun ChatRoomScreen(
                     .border(1.dp, theme.nameColor.copy(alpha = 0.2f))
                     .padding(horizontal = 8.dp, vertical = 8.dp)
             ) {
+                pendingPhotoUri?.let { draft ->
+                    Row(Modifier.fillMaxWidth().padding(bottom = 8.dp).clip(RoundedCornerShape(14.dp))
+                        .background(Color(0xFF21172F)).border(1.dp, theme.nameColor.copy(alpha = 0.5f), RoundedCornerShape(14.dp)).padding(8.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        AsyncImage(model = Uri.parse(draft), contentDescription = "Photo draft",
+                            modifier = Modifier.size(58.dp).clip(RoundedCornerShape(10.dp)), contentScale = ContentScale.Crop)
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("Photo ready to send", color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            Text("You can edit it or remove it", color = TextMuted, fontSize = 11.sp)
+                        }
+                        IconButton(onClick = { pendingPhotoUri = null }) { Icon(Icons.Default.Close, "Remove photo", tint = Color.White) }
+                    }
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         Modifier.size(40.dp).clip(CircleShape)
@@ -257,14 +275,20 @@ internal fun ChatRoomScreen(
                         )
                     }
                     Spacer(Modifier.width(6.dp))
-                    val canSend = input.isNotBlank()
+                    val canSend = input.isNotBlank() || pendingPhotoUri != null
                     Box(
                         Modifier.size(40.dp).clip(CircleShape)
                             .background(if (canSend || isRecording) Brush.linearGradient(listOf(theme.avatarStart, theme.avatarEnd)) else Brush.linearGradient(listOf(CardCharcoal, CardCharcoal)))
                             .border(1.dp, theme.nameColor.copy(alpha = 0.4f), CircleShape)
                             .clickable {
                                 if (canSend) {
-                                    messages.add(DummyChatMessage(id = "t${System.currentTimeMillis()}", text = input, isMine = true, time = "Now"))
+                                    val photo = pendingPhotoUri
+                                    val caption = input.trim()
+                                    if (photo != null) {
+                                        messages.add(DummyChatMessage(id = "photo${System.currentTimeMillis()}", isPhoto = true, photoUri = photo, isMine = true, time = "Now"))
+                                        pendingPhotoUri = null
+                                    }
+                                    if (caption.isNotBlank()) messages.add(DummyChatMessage(id = "t${System.currentTimeMillis()}", text = caption, isMine = true, time = "Now"))
                                     input = ""
                                 } else isRecording = !isRecording
                             },
@@ -588,15 +612,24 @@ internal fun FullScreenPhotoPreview(
 ) {
     val context = LocalContext.current
     var previewLoadFailed by remember(photoUri) { mutableStateOf(false) }
+    var zoom by remember(photoUri) { mutableFloatStateOf(1f) }
+    var pan by remember(photoUri) { mutableStateOf(Offset.Zero) }
     Box(
-        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.96f)).clickable(onClick = onDismiss)
+        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.97f))
             .statusBarsPadding().navigationBarsPadding()
     ) {
         if (!previewLoadFailed) {
             AsyncImage(
                 model = ImageRequest.Builder(context).data(Uri.parse(photoUri)).crossfade(true).build(),
-                contentDescription = "Full-screen photo preview",
-                modifier = Modifier.fillMaxSize().padding(8.dp).clickable(enabled = false) {},
+                contentDescription = "Full-screen photo — pinch to zoom",
+                modifier = Modifier.fillMaxSize().padding(8.dp)
+                    .pointerInput(photoUri) {
+                        detectTransformGestures { _, panChange, zoomChange, _ ->
+                            zoom = (zoom * zoomChange).coerceIn(1f, 5f)
+                            pan = if (zoom <= 1f) Offset.Zero else pan + panChange
+                        }
+                    }
+                    .graphicsLayer(scaleX = zoom, scaleY = zoom, translationX = pan.x, translationY = pan.y),
                 contentScale = ContentScale.Fit,
                 onError = { previewLoadFailed = true }
             )
@@ -631,7 +664,7 @@ internal fun FullScreenPhotoPreview(
             }
         }
         Text(
-            "Tap outside to close",
+            "Pinch to zoom · drag to move",
             color = Color.White.copy(alpha = 0.5f),
             fontSize = 12.sp,
             modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp)
