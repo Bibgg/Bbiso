@@ -42,10 +42,24 @@ export default {
       let claims;
       try { claims = jwt.verify(token, env.JWT_SECRET, { issuer: "bbiso-api", audience: "bbiso-call" }); }
       catch { return Response.json({ error: "Invalid or expired call token" }, { status: 401 }); }
-      if (claims.scope !== "call:signal" || typeof claims.sub !== "string" || !claims.sub) return Response.json({ error: "Call signaling scope required" }, { status: 403 });
+      if (
+        claims.scope !== "call:signal" ||
+        typeof claims.sub !== "string" ||
+        !claims.sub ||
+        claims.roomId !== roomId ||
+        claims.chatId !== roomId ||
+        !Array.isArray(claims.participantIds) ||
+        !claims.participantIds.includes(claims.sub) ||
+        claims.participantIds.length < 2
+      ) {
+        return Response.json({ error: "Call token is not authorized for this chat room" }, { status: 403 });
+      }
       const stub = env.CALL_ROOMS.get(env.CALL_ROOMS.idFromName(roomId));
       const headers = new Headers(request.headers);
       headers.set("x-bbiso-user-id", claims.sub);
+      headers.set("x-bbiso-chat-id", claims.chatId);
+      headers.set("x-bbiso-participant-ids", JSON.stringify(claims.participantIds));
+      headers.set("x-bbiso-call-kind", claims.kind || "voice");
       return stub.fetch(new Request(request, { headers }));
     }
     const stub = env.BBISO_API.getByName("bbiso-primary-api");
