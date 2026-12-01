@@ -8,9 +8,17 @@ workers_dev = true
 name = "BBISO_API"
 class_name = "BbisoApi"
 
+[[durable_objects.bindings]]
+name = "CALL_ROOMS"
+class_name = "CallRoom"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["BbisoApi"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["CallRoom"]
 
 [vars]
 FIREBASE_PROJECT_ID = "bbiso-99158"

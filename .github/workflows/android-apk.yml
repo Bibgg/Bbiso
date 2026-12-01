@@ -2,7 +2,7 @@ name: Android APK Build
 
 on:
   push:
-    branches: [main]
+    branches: [main, feature/bbiso-kplayer-video-player]
   pull_request:
     branches: [main, feature/google-auth-only-mongodb-migration]
   workflow_dispatch:

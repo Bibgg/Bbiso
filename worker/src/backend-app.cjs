@@ -318,6 +318,14 @@ app.post("/api/auth/google", firebaseAuth, async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
+
+// Short-lived, call-scoped token. Separate from the 7-day app JWT.
+app.post("/api/calls/token", requireAuth, (req, res) => {
+  const token = jwt.sign({ sub: req.user._id.toString(), scope: "call:signal" }, runtimeEnv.JWT_SECRET,
+    { expiresIn: "10m", issuer: "bbiso-api", audience: "bbiso-call" });
+  return res.json({ token, userId: req.user._id.toString(), expiresInSeconds: 600 });
+});
+
 app.get("/api/users/handle-availability", requireAuth, async (req, res, next) => {
   try {
     const handle = String(req.query.handle || "").trim().toLowerCase().replace(/^@/, "");

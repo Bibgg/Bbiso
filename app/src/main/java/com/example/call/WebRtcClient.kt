@@ -1,0 +1,139 @@
+package com.example.call
+
+import android.content.Context
+import org.webrtc.AudioSource
+import org.webrtc.AudioTrack
+import org.webrtc.Camera2Enumerator
+import org.webrtc.CameraVideoCapturer
+import org.webrtc.DefaultVideoDecoderFactory
+import org.webrtc.DefaultVideoEncoderFactory
+import org.webrtc.EglBase
+import org.webrtc.IceCandidate
+import org.webrtc.MediaConstraints
+import org.webrtc.PeerConnection
+import org.webrtc.PeerConnectionFactory
+import org.webrtc.SdpObserver
+import org.webrtc.SessionDescription
+import org.webrtc.SurfaceTextureHelper
+import org.webrtc.VideoSource
+import org.webrtc.VideoTrack
+
+/** Owns local media and one peer connection. Signaling remains in CallSignalingClient. */
+class WebRtcClient(
+    private val context: Context,
+    private val onIceCandidate: (IceCandidate) -> Unit,
+    private val onConnectionState: (PeerConnection.PeerConnectionState) -> Unit
+) {
+    private val egl = EglBase.create()
+    private val factory: PeerConnectionFactory
+    private var peer: PeerConnection? = null
+    private var audioSource: AudioSource? = null
+    private var audioTrack: AudioTrack? = null
+    private var videoSource: VideoSource? = null
+    private var videoTrack: VideoTrack? = null
+    private var capturer: CameraVideoCapturer? = null
+    private var textureHelper: SurfaceTextureHelper? = null
+
+    init {
+        PeerConnectionFactory.initialize(
+            PeerConnectionFactory.InitializationOptions.builder(context.applicationContext).createInitializationOptions()
+        )
+        factory = PeerConnectionFactory.builder()
+            .setVideoEncoderFactory(DefaultVideoEncoderFactory(egl.eglBaseContext, true, true))
+            .setVideoDecoderFactory(DefaultVideoDecoderFactory(egl.eglBaseContext))
+            .createPeerConnectionFactory()
+    }
+
+    fun createPeer(iceServers: List<PeerConnection.IceServer>) {
+        closePeer()
+        val config = PeerConnection.RTCConfiguration(iceServers).apply {
+            sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
+            continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_CONTINUALLY
+        }
+        peer = factory.createPeerConnection(config, object : PeerConnection.Observer {
+            override fun onSignalingChange(state: PeerConnection.SignalingState) = Unit
+            override fun onIceConnectionChange(state: PeerConnection.IceConnectionState) = Unit
+            override fun onStandardizedIceConnectionChange(state: PeerConnection.IceConnectionState) = Unit
+            override fun onConnectionChange(state: PeerConnection.PeerConnectionState) = onConnectionState(state)
+            override fun onIceConnectionReceivingChange(receiving: Boolean) = Unit
+            override fun onIceGatheringChange(state: PeerConnection.IceGatheringState) = Unit
+            override fun onIceCandidate(candidate: IceCandidate) = onIceCandidate(candidate)
+            override fun onIceCandidatesRemoved(candidates: Array<out IceCandidate>) = Unit
+            override fun onAddStream(stream: org.webrtc.MediaStream) = Unit
+            override fun onRemoveStream(stream: org.webrtc.MediaStream) = Unit
+            override fun onDataChannel(channel: org.webrtc.DataChannel) = Unit
+            override fun onRenegotiationNeeded() = Unit
+            override fun onAddTrack(receiver: org.webrtc.RtpReceiver, streams: Array<out org.webrtc.MediaStream>) = Unit
+            override fun onTrack(transceiver: org.webrtc.RtpTransceiver) = Unit
+        }) ?: error("Unable to create WebRTC peer connection")
+
+        audioSource = factory.createAudioSource(MediaConstraints())
+        audioTrack = factory.createAudioTrack("bbiso-audio", audioSource).also {
+            peer?.addTrack(it, listOf("bbiso-stream"))
+        }
+        startCamera()
+    }
+
+    private fun startCamera() {
+        val enumerator = Camera2Enumerator(context)
+        val cameraName = enumerator.deviceNames.firstOrNull { enumerator.isFrontFacing(it) }
+            ?: enumerator.deviceNames.firstOrNull() ?: return
+        val videoCapturer = enumerator.createCapturer(cameraName, null) as? CameraVideoCapturer ?: return
+        capturer = videoCapturer
+        textureHelper = SurfaceTextureHelper.create("BbisoCameraCapture", egl.eglBaseContext)
+        videoSource = factory.createVideoSource(videoCapturer.isScreencast)
+        videoCapturer.initialize(textureHelper, context.applicationContext, videoSource!!.capturerObserver)
+        videoCapturer.startCapture(1280, 720, 24)
+        videoTrack = factory.createVideoTrack("bbiso-video", videoSource).also {
+            peer?.addTrack(it, listOf("bbiso-stream"))
+        }
+    }
+
+    fun createOffer(onSdp: (SessionDescription) -> Unit, onError: (String) -> Unit) {
+        peer?.createOffer(sdpObserver(onSdp, onError), MediaConstraints())
+            ?: onError("Peer connection is not ready")
+    }
+
+    fun createAnswer(onSdp: (SessionDescription) -> Unit, onError: (String) -> Unit) {
+        peer?.createAnswer(sdpObserver(onSdp, onError), MediaConstraints())
+            ?: onError("Peer connection is not ready")
+    }
+
+    fun setLocalDescription(sdp: SessionDescription, onError: (String) -> Unit) {
+        peer?.setLocalDescription(sdpObserver({}, onError), sdp) ?: onError("Peer connection is not ready")
+    }
+
+    fun setRemoteDescription(sdp: SessionDescription, onError: (String) -> Unit) {
+        peer?.setRemoteDescription(sdpObserver({}, onError), sdp) ?: onError("Peer connection is not ready")
+    }
+
+    fun addIceCandidate(candidate: IceCandidate) { peer?.addIceCandidate(candidate) }
+    fun setMicrophoneEnabled(enabled: Boolean) { audioTrack?.setEnabled(enabled) }
+    fun setCameraEnabled(enabled: Boolean) { videoTrack?.setEnabled(enabled) }
+    fun switchCamera() { capturer?.switchCamera(null) }
+
+    private fun sdpObserver(onSuccess: (SessionDescription) -> Unit, onError: (String) -> Unit) =
+        object : SdpObserver {
+            override fun onCreateSuccess(description: SessionDescription) = onSuccess(description)
+            override fun onSetSuccess() = Unit
+            override fun onCreateFailure(error: String) = onError(error)
+            override fun onSetFailure(error: String) = onError(error)
+        }
+
+    fun closePeer() {
+        try { capturer?.stopCapture() } catch (_: Exception) { }
+        capturer?.dispose(); capturer = null
+        textureHelper?.dispose(); textureHelper = null
+        videoTrack?.dispose(); videoTrack = null
+        videoSource?.dispose(); videoSource = null
+        audioTrack?.dispose(); audioTrack = null
+        audioSource?.dispose(); audioSource = null
+        peer?.close(); peer?.dispose(); peer = null
+    }
+
+    fun close() {
+        closePeer()
+        factory.dispose()
+        egl.release()
+    }
+}

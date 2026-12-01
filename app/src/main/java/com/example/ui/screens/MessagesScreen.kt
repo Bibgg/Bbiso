@@ -420,40 +420,6 @@ private fun DaysLeftChip(days: Int) {
 
 @Composable
 private fun ActiveCallScreen(peer: DummyChat, isVideo: Boolean, animType: BgAnimType, palette: BgPalette, onEnd: () -> Unit) {
-    val theme = themeFor(peer.name)
-    val accent = if (isVideo) Color(0xFFF472B6) else Color(0xFF22D3EE)
-    Box(Modifier.fillMaxSize()) {
-        AnimatedMessagesBackground(animType, palette)
-        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.18f)))
-        Column(Modifier.align(Alignment.Center).statusBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
-            ColorfulAvatar(peer.name, 120.dp)
-            Spacer(Modifier.height(16.dp))
-            Text(peer.name, color = theme.nameColor, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(6.dp))
-            Text(if (isVideo) "Video call · Connecting…" else "Audio call · Connecting…", color = TextSecondary, fontSize = 14.sp)
-            Spacer(Modifier.height(8.dp))
-            Text("Call history auto-deletes in ${peer.daysLeft}d", color = theme.nameColor.copy(alpha = 0.95f), fontSize = 12.sp)
-        }
-        Row(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 48.dp), horizontalArrangement = Arrangement.spacedBy(28.dp), verticalAlignment = Alignment.CenterVertically) {
-            CallControlButton(Icons.Default.Mic, "Mute", accent) {}
-            Box(Modifier.size(64.dp).clip(CircleShape).background(Color(0xFFEF4444)).clickable(onClick = onEnd), contentAlignment = Alignment.Center) {
-                Icon(Icons.Default.CallEnd, "End call", tint = Color.White, modifier = Modifier.size(28.dp))
-            }
-            CallControlButton(if (isVideo) Icons.Default.Videocam else Icons.Default.Call, if (isVideo) "Camera" else "Speaker", accent) {}
-        }
-        IconButton(onClick = onEnd, modifier = Modifier.align(Alignment.TopStart).statusBarsPadding().padding(8.dp)) {
-            Icon(Icons.Default.Close, "Close", tint = TextPrimary)
-        }
-    }
+    CallScreen(peer.name, isVideo, animType, palette, onEnd)
 }
 
-@Composable
-private fun CallControlButton(icon: ImageVector, label: String, accent: Color, onClick: () -> Unit) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(52.dp).clip(CircleShape).background(CardCharcoal.copy(alpha = 0.96f)).border(1.dp, accent.copy(alpha = 0.55f), CircleShape).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
-            Icon(icon, label, tint = accent, modifier = Modifier.size(22.dp))
-        }
-        Spacer(Modifier.height(6.dp))
-        Text(label, color = TextMuted, fontSize = 11.sp)
-    }
-}

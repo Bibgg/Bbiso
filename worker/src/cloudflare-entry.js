@@ -2,6 +2,9 @@ import { DurableObject } from "cloudflare:workers";
 import { handleAsNodeRequest } from "cloudflare:node";
 import { createServer } from "node:http";
 import backend from "./backend-app.cjs";
+import jwt from "jsonwebtoken";
+import { CallRoom } from "./call-room.js";
+export { CallRoom };
 
 const { app, configureEnv } = backend;
 
@@ -30,6 +33,21 @@ export class BbisoApi extends DurableObject {
 
 export default {
   async fetch(request, env) {
+    const url = new URL(request.url);
+    if (url.pathname === "/api/calls/ws") {
+      if (request.headers.get("Upgrade") !== "websocket") return Response.json({ error: "WebSocket upgrade required" }, { status: 426 });
+      const roomId = url.searchParams.get("roomId") || "";
+      const token = url.searchParams.get("token") || "";
+      if (!/^[A-Za-z0-9_-]{8,80}$/.test(roomId) || !token || !env.JWT_SECRET) return Response.json({ error: "Invalid call credentials" }, { status: 401 });
+      let claims;
+      try { claims = jwt.verify(token, env.JWT_SECRET, { issuer: "bbiso-api", audience: "bbiso-call" }); }
+      catch { return Response.json({ error: "Invalid or expired call token" }, { status: 401 }); }
+      if (claims.scope !== "call:signal" || typeof claims.sub !== "string" || !claims.sub) return Response.json({ error: "Call signaling scope required" }, { status: 403 });
+      const stub = env.CALL_ROOMS.get(env.CALL_ROOMS.idFromName(roomId));
+      const headers = new Headers(request.headers);
+      headers.set("x-bbiso-user-id", claims.sub);
+      return stub.fetch(new Request(request, { headers }));
+    }
     const stub = env.BBISO_API.getByName("bbiso-primary-api");
     return stub.fetch(request);
   }
