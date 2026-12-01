@@ -55,14 +55,26 @@ internal fun CallScreen(
     var hasAudioPermission by remember {
         mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
     }
-    val audioPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        hasAudioPermission = granted
-        if (!granted) controller.fail("Microphone permission is required to make a voice call")
+    var hasCameraPermission by remember {
+        mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
+    }
+    val mediaPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
+        hasAudioPermission = grants[Manifest.permission.RECORD_AUDIO] == true ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        hasCameraPermission = grants[Manifest.permission.CAMERA] == true ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        if (!hasAudioPermission || (isVideo && !hasCameraPermission)) {
+            controller.fail("Microphone and camera permissions are required for this call")
+        }
     }
 
-    LaunchedEffect(chatId, peerUserId, isVideo, isIncoming, hasAudioPermission) {
-        if (!hasAudioPermission) {
-            if (state.status == CallStatus.IDLE) audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+    LaunchedEffect(chatId, peerUserId, isVideo, isIncoming, hasAudioPermission, hasCameraPermission) {
+        if (!hasAudioPermission || (isVideo && !hasCameraPermission)) {
+            if (state.status == CallStatus.IDLE) {
+                val required = if (isVideo) arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)
+                    else arrayOf(Manifest.permission.RECORD_AUDIO)
+                mediaPermissionLauncher.launch(required)
+            }
             return@LaunchedEffect
         }
         if (chatId.isBlank() || peerUserId.isBlank()) {
@@ -93,6 +105,13 @@ internal fun CallScreen(
                 }
             }
             .onFailure { controller.fail(it.message ?: "Could not authenticate this call") }
+    }
+
+    LaunchedEffect(state.status) {
+        if (state.status == CallStatus.ENDED) {
+            delay(500)
+            onEnd()
+        }
     }
 
     LaunchedEffect(state.startedAtMillis, state.status) {
