@@ -149,7 +149,7 @@ fun OmniTopBar(
                 PostFormat.TUBE to "Tube 🎥",
                 PostFormat.SNAP to "Snap 📸",
                 PostFormat.CHATTER to "Chatter 💬",
-                PostFormat.FORUM to "Forum 🌐"
+                PostFormat.FORUM to "Community 🌐"
             )
 
             LazyRow(
