@@ -156,23 +156,26 @@ fun MessagesScreen(onClose: () -> Unit, modifier: Modifier = Modifier) {
                 }
         }
     }
-    LaunchedEffect(chatDocuments) {
-        chatDocuments.forEach { document ->
-            if (document.chatId.isBlank()) return@forEach
-            repository.observeMessages(document.chatId).collect { serverMessages ->
-                val target = messagesByChat.getOrPut(document.chatId) { mutableStateListOf() }
-                val converted = serverMessages.map { message ->
-                    DummyChatMessage(
-                        id = message.messageId,
-                        text = message.text,
-                        isPhoto = message.mediaUrl.isNotBlank(),
-                        photoUri = message.mediaUrl.takeIf { it.isNotBlank() },
-                        isMine = message.senderUid == com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid,
-                        time = message.createdAt?.let { java.text.SimpleDateFormat("h:mm a", java.util.Locale.getDefault()).format(it) } ?: ""
-                    )
+    LaunchedEffect(chatDocuments.map { it.chatId }) {
+        coroutineScope {
+            chatDocuments.filter { it.chatId.isNotBlank() }.forEach { document ->
+                launch {
+                    repository.observeMessages(document.chatId).collect { serverMessages ->
+                        val target = messagesByChat.getOrPut(document.chatId) { mutableStateListOf() }
+                        val converted = serverMessages.map { message ->
+                            DummyChatMessage(
+                                id = message.messageId,
+                                text = message.text,
+                                isPhoto = message.mediaUrl.isNotBlank(),
+                                photoUri = message.mediaUrl.takeIf { it.isNotBlank() },
+                                isMine = message.senderUid == com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid,
+                                time = message.createdAt?.let { java.text.SimpleDateFormat("h:mm a", java.util.Locale.getDefault()).format(it) } ?: ""
+                            )
+                        }
+                        target.clear()
+                        target.addAll(converted)
+                    }
                 }
-                target.clear()
-                target.addAll(converted)
             }
         }
     }
