@@ -36,6 +36,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -46,6 +47,7 @@ import com.example.ui.theme.OledBlack
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import kotlin.math.cos
 import kotlin.math.sin
 
 private val PitchBlack = Color(0xFF0B0B0F)
@@ -54,14 +56,14 @@ private val AccentPurple = Color(0xFFA855F7)
 private val AccentPurpleAlt = Color(0xFF9D4EDD)
 private val DarkBorder = Color(0xFF2C2C3D)
 
-private data class UserColorTheme(val nameColor: Color, val avatarStart: Color, val avatarEnd: Color, val softTint: Color)
-private val themeCyan = UserColorTheme(Color(0xFF22D3EE), Color(0xFF06B6D4), Color(0xFF22D3EE), Color(0x4022D3EE))
-private val themeMagenta = UserColorTheme(Color(0xFFF472B6), Color(0xFFEC4899), Color(0xFFF9A8D4), Color(0x40F472B6))
-private val themeAmber = UserColorTheme(Color(0xFFFBBF24), Color(0xFFF59E0B), Color(0xFFFDE68A), Color(0x40FBBF24))
-private val themeMint = UserColorTheme(Color(0xFF34D399), Color(0xFF10B981), Color(0xFF6EE7B7), Color(0x4034D399))
-private val themeCoral = UserColorTheme(Color(0xFFFB7185), Color(0xFFF43F5E), Color(0xFFFDA4AF), Color(0x40FB7185))
-private val themeViolet = UserColorTheme(Color(0xFFC084FC), Color(0xFFA855F7), Color(0xFFDDD6FE), Color(0x40C084FC))
-private val themeSky = UserColorTheme(Color(0xFF38BDF8), Color(0xFF0EA5E9), Color(0xFF7DD3FC), Color(0x4038BDF8))
+private data class UserColorTheme(val nameColor: Color, val avatarStart: Color, val avatarEnd: Color)
+private val themeCyan = UserColorTheme(Color(0xFF22D3EE), Color(0xFF06B6D4), Color(0xFF67E8F9))
+private val themeMagenta = UserColorTheme(Color(0xFFF472B6), Color(0xFFEC4899), Color(0xFFF9A8D4))
+private val themeAmber = UserColorTheme(Color(0xFFFBBF24), Color(0xFFF59E0B), Color(0xFFFDE68A))
+private val themeMint = UserColorTheme(Color(0xFF34D399), Color(0xFF10B981), Color(0xFF6EE7B7))
+private val themeCoral = UserColorTheme(Color(0xFFFB7185), Color(0xFFF43F5E), Color(0xFFFDA4AF))
+private val themeViolet = UserColorTheme(Color(0xFFC084FC), Color(0xFFA855F7), Color(0xFFDDD6FE))
+private val themeSky = UserColorTheme(Color(0xFF38BDF8), Color(0xFF0EA5E9), Color(0xFF7DD3FC))
 private val userThemes = mapOf(
     "Aarav Sharma" to themeCyan, "Priya N." to themeMagenta, "Rohan K." to themeAmber,
     "Meera" to themeMint, "Dev Studio" to themeCoral, "Sneha" to themeViolet, "Kabir" to themeSky
@@ -71,10 +73,10 @@ private fun themeFor(name: String) = userThemes[name] ?: themeViolet
 enum class BgAnimType { RAINBOW_FLOW, AURORA_WAVE, SOFT_PULSE }
 enum class BgPalette { AURORA, RAINBOW, SUNSET, MINT }
 private fun paletteColors(p: BgPalette): List<Color> = when (p) {
-    BgPalette.AURORA -> listOf(Color(0xFFA855F7), Color(0xFF22D3EE), Color(0xFF3B82F6), Color(0xFFA855F7))
-    BgPalette.RAINBOW -> listOf(Color(0xFFEF4444), Color(0xFFF59E0B), Color(0xFF22C55E), Color(0xFF06B6D4), Color(0xFF3B82F6), Color(0xFFA855F7), Color(0xFFEF4444))
-    BgPalette.SUNSET -> listOf(Color(0xFFF43F5E), Color(0xFFFB7185), Color(0xFFF59E0B), Color(0xFFF43F5E))
-    BgPalette.MINT -> listOf(Color(0xFF10B981), Color(0xFF34D399), Color(0xFF22D3EE), Color(0xFF10B981))
+    BgPalette.AURORA -> listOf(Color(0xFFA855F7), Color(0xFF22D3EE), Color(0xFF3B82F6), Color(0xFFF472B6))
+    BgPalette.RAINBOW -> listOf(Color(0xFFA855F7), Color(0xFF22D3EE), Color(0xFF34D399), Color(0xFFFBBF24), Color(0xFFF472B6), Color(0xFFA855F7))
+    BgPalette.SUNSET -> listOf(Color(0xFFF43F5E), Color(0xFFFB7185), Color(0xFFF59E0B), Color(0xFFF472B6))
+    BgPalette.MINT -> listOf(Color(0xFF10B981), Color(0xFF34D399), Color(0xFF22D3EE), Color(0xFF6EE7B7))
 }
 
 data class DummyChat(val id: String, val name: String, val avatarUrl: String? = null, val lastMessage: String, val timeLabel: String, val daysLeft: Int, val unread: Int = 0, val isOnline: Boolean = false)
@@ -117,65 +119,70 @@ fun MessagesScreen(onClose: () -> Unit, modifier: Modifier = Modifier) {
     var animType by remember { mutableStateOf(BgAnimType.RAINBOW_FLOW) }
     var palette by remember { mutableStateOf(BgPalette.AURORA) }
     var showBgPicker by remember { mutableStateOf(false) }
-
     Box(modifier = modifier.fillMaxSize()) {
         when {
             inCallWith != null -> ActiveCallScreen(inCallWith!!, isVideoCall, animType, palette) { inCallWith = null }
             openChat != null -> ChatRoomScreen(openChat!!, animType, palette, { openChat = null },
-                { isVideoCall = false; inCallWith = openChat }, { isVideoCall = true; inCallWith = openChat },
-                { showBgPicker = true })
+                { isVideoCall = false; inCallWith = openChat }, { isVideoCall = true; inCallWith = openChat }, { showBgPicker = true })
             else -> MessagesInbox(activeTab, { activeTab = it }, searchQuery, { searchQuery = it }, onClose,
-                { openChat = it }, { chat, video -> isVideoCall = video; inCallWith = chat },
-                animType, palette, { showBgPicker = true })
+                { openChat = it }, { chat, video -> isVideoCall = video; inCallWith = chat }, animType, palette, { showBgPicker = true })
         }
-        if (showBgPicker) {
-            BgStylePicker(animType, palette, { animType = it }, { palette = it }) { showBgPicker = false }
-        }
+        if (showBgPicker) BgStylePicker(animType, palette, { animType = it }, { palette = it }) { showBgPicker = false }
     }
+}
+
+@Composable
+private fun GlowOrb(color: Color, size: Dp, offsetX: Dp, offsetY: Dp, alpha: Float) {
+    Box(Modifier.offset(x = offsetX, y = offsetY).size(size).background(
+        Brush.radialGradient(colors = listOf(color.copy(alpha = alpha), color.copy(alpha = alpha * 0.35f), Color.Transparent))
+    ))
 }
 
 @Composable
 private fun AnimatedMessagesBackground(animType: BgAnimType, palette: BgPalette, modifier: Modifier = Modifier) {
     val infinite = rememberInfiniteTransition(label = "msgBg")
-    val t by infinite.animateFloat(0f, 1f, infiniteRepeatable(tween(14000, easing = LinearEasing), RepeatMode.Restart), "phase")
-    val pulse by infinite.animateFloat(0.35f, 0.7f, infiniteRepeatable(tween(5000, easing = LinearEasing), RepeatMode.Reverse), "pulse")
-    val wave by infinite.animateFloat(0f, 1f, infiniteRepeatable(tween(9000, easing = LinearEasing), RepeatMode.Reverse), "wave")
+    val t by infinite.animateFloat(0f, 1f, infiniteRepeatable(tween(16000, easing = LinearEasing), RepeatMode.Restart), "phase")
+    val wave by infinite.animateFloat(0f, 1f, infiniteRepeatable(tween(11000, easing = LinearEasing), RepeatMode.Reverse), "wave")
+    val pulse by infinite.animateFloat(0.4f, 0.85f, infiniteRepeatable(tween(4500, easing = LinearEasing), RepeatMode.Reverse), "pulse")
     val colors = paletteColors(palette)
-    val n = colors.size
+    val cfg = LocalConfiguration.current
+    val w = cfg.screenWidthDp.toFloat()
+    val h = cfg.screenHeightDp.toFloat()
     Box(modifier.fillMaxSize().background(PitchBlack)) {
         when (animType) {
             BgAnimType.RAINBOW_FLOW -> {
-                val c0 = colors[((t * n).toInt()) % n]
-                val c1 = colors[((t * n).toInt() + 1) % n]
-                val c2 = colors[((t * n).toInt() + 2) % n]
-                val yOff = (sin(t * Math.PI * 2).toFloat() * 0.15f)
-                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(colorStops = arrayOf(
-                    (0f + yOff).coerceIn(0f, 1f) to c0.copy(alpha = 0.45f),
-                    (0.35f + yOff * 0.5f).coerceIn(0f, 1f) to c1.copy(alpha = 0.35f),
-                    (0.7f - yOff).coerceIn(0f, 1f) to c2.copy(alpha = 0.4f),
-                    1f to PitchBlack
-                ))))
-                Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().fillMaxHeight(0.55f)
-                    .background(Brush.radialGradient(listOf(c1.copy(alpha = 0.28f), Color.Transparent))))
+                val cA = colors[(t * colors.size).toInt() % colors.size]
+                val cB = colors[((t * colors.size).toInt() + 2) % colors.size]
+                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(cA.copy(alpha = 0.22f), PitchBlack, cB.copy(alpha = 0.18f)))))
+                val n = colors.size
+                for (i in 0 until minOf(5, n)) {
+                    val phase = (t + i / 5f) % 1f
+                    val angle = phase * Math.PI * 2
+                    val x = (w * 0.15f + (i * w * 0.18f) + cos(angle).toFloat() * w * 0.12f).dp
+                    val y = (h * 0.2f + sin(angle + i).toFloat() * h * 0.22f + phase * h * 0.15f).dp
+                    val size = (140 + i * 28).dp
+                    val a = (0.38f + 0.12f * sin(phase * Math.PI * 2).toFloat()).coerceIn(0.25f, 0.55f)
+                    Box(Modifier.offset(x = x - size / 2, y = y - size / 2)) { GlowOrb(colors[i % n], size, 0.dp, 0.dp, a) }
+                }
             }
             BgAnimType.AURORA_WAVE -> {
                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
-                    0f to colors[0].copy(alpha = 0.4f),
-                    wave * 0.5f to colors[1].copy(alpha = 0.35f),
-                    (0.5f + wave * 0.4f).coerceAtMost(1f) to colors[2 % n].copy(alpha = 0.3f),
-                    1f to PitchBlack
+                    0f to colors[0].copy(alpha = 0.2f + wave * 0.12f),
+                    0.45f to PitchBlack,
+                    1f to colors[1 % colors.size].copy(alpha = 0.18f + (1f - wave) * 0.1f)
                 )))
-                Box(Modifier.align(if (wave > 0.5f) Alignment.TopEnd else Alignment.BottomStart).size(220.dp)
-                    .background(Brush.radialGradient(listOf(colors[1].copy(alpha = 0.32f), Color.Transparent))))
-                Box(Modifier.align(if (wave > 0.5f) Alignment.BottomStart else Alignment.TopEnd).size(180.dp)
-                    .background(Brush.radialGradient(listOf(colors[0].copy(alpha = 0.28f), Color.Transparent))))
+                Box(Modifier.offset((wave * w * 0.55f - 40f).dp, ((1f - wave) * h * 0.4f).dp)) { GlowOrb(colors[0], 280.dp, 0.dp, 0.dp, 0.42f) }
+                Box(Modifier.offset(((1f - wave) * w * 0.5f).dp, (wave * h * 0.45f + h * 0.25f).dp)) { GlowOrb(colors[1 % colors.size], 240.dp, 0.dp, 0.dp, 0.38f) }
+                Box(Modifier.offset((w * 0.3f).dp, (h * 0.55f + sin(wave * Math.PI).toFloat() * h * 0.1f).dp)) { GlowOrb(colors[2 % colors.size], 200.dp, 0.dp, 0.dp, 0.32f) }
             }
             BgAnimType.SOFT_PULSE -> {
                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(
-                    colors[0].copy(alpha = pulse * 0.5f), PitchBlack, colors[1 % n].copy(alpha = pulse * 0.4f)
+                    colors[0].copy(alpha = pulse * 0.28f), PitchBlack, colors[1 % colors.size].copy(alpha = pulse * 0.22f)
                 ))))
-                Box(Modifier.align(Alignment.Center).size((160 + pulse * 80).dp)
-                    .background(Brush.radialGradient(listOf(colors[0].copy(alpha = pulse * 0.35f), Color.Transparent))))
+                val mainSize = (180 + pulse * 120).dp
+                Box(Modifier.align(Alignment.Center).offset(y = ((pulse - 0.6f) * 40).dp)) { GlowOrb(colors[0], mainSize, (-mainSize / 2), (-mainSize / 2), pulse * 0.5f) }
+                Box(Modifier.align(Alignment.TopEnd).padding(top = 80.dp, end = 24.dp)) { GlowOrb(colors[1 % colors.size], 160.dp, 0.dp, 0.dp, pulse * 0.35f) }
+                Box(Modifier.align(Alignment.BottomStart).padding(bottom = 100.dp, start = 16.dp)) { GlowOrb(colors[2 % colors.size], 140.dp, 0.dp, 0.dp, pulse * 0.3f) }
             }
         }
     }
@@ -231,9 +238,7 @@ private fun ColorfulAvatar(name: String, size: Dp, showOnline: Boolean = false) 
         Box(Modifier.size(size).clip(CircleShape).background(Brush.linearGradient(listOf(theme.avatarStart, theme.avatarEnd))), contentAlignment = Alignment.Center) {
             Text(initials, color = Color.Black, fontWeight = FontWeight.Bold, fontSize = (size.value * 0.36f).sp)
         }
-        if (showOnline) {
-            Box(Modifier.align(Alignment.BottomEnd).size(12.dp).clip(CircleShape).background(PitchBlack).padding(2.dp).clip(CircleShape).background(Color(0xFF22C55E)))
-        }
+        if (showOnline) Box(Modifier.align(Alignment.BottomEnd).size(12.dp).clip(CircleShape).background(PitchBlack).padding(2.dp).clip(CircleShape).background(Color(0xFF22C55E)))
     }
 }
 
@@ -251,16 +256,13 @@ private fun MessagesInbox(
                 Text("Messages", color = TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 IconButton(onClick = onOpenBgPicker) { Icon(Icons.Default.Palette, "Background style", tint = AccentPurple) }
             }
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(RoundedCornerShape(24.dp))
-                .background(CardCharcoal.copy(alpha = 0.88f)).border(1.dp, Color(0x55A855F7), RoundedCornerShape(24.dp))
-                .padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(RoundedCornerShape(24.dp)).background(CardCharcoal.copy(alpha = 0.92f))
+                .border(1.dp, Color(0x55A855F7), RoundedCornerShape(24.dp)).padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.Search, null, tint = TextMuted, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(10.dp))
                 BasicTextField(value = searchQuery, onValueChange = onSearchChange, singleLine = true,
                     textStyle = TextStyle(color = TextPrimary, fontSize = 14.sp), cursorBrush = SolidColor(AccentPurple),
-                    modifier = Modifier.weight(1f), decorationBox = { inner ->
-                        if (searchQuery.isEmpty()) Text("Search chats or calls", color = TextMuted, fontSize = 14.sp); inner()
-                    })
+                    modifier = Modifier.weight(1f), decorationBox = { inner -> if (searchQuery.isEmpty()) Text("Search chats or calls", color = TextMuted, fontSize = 14.sp); inner() })
             }
             Spacer(Modifier.height(12.dp))
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -298,7 +300,7 @@ private fun MessagesInbox(
 @Composable
 private fun TabPill(label: String, selected: Boolean, onClick: () -> Unit) {
     Box(Modifier.clip(RoundedCornerShape(20.dp))
-        .background(if (selected) Brush.horizontalGradient(listOf(AccentPurple, AccentPurpleAlt)) else Brush.horizontalGradient(listOf(CardCharcoal.copy(alpha = 0.9f), CardCharcoal.copy(alpha = 0.9f))))
+        .background(if (selected) Brush.horizontalGradient(listOf(AccentPurple, AccentPurpleAlt)) else Brush.horizontalGradient(listOf(CardCharcoal.copy(alpha = 0.92f), CardCharcoal.copy(alpha = 0.92f))))
         .border(1.dp, if (selected) AccentPurple else DarkBorder, RoundedCornerShape(20.dp))
         .clickable(onClick = onClick).padding(horizontal = 18.dp, vertical = 8.dp)) {
         Text(label, color = if (selected) OledBlack else TextSecondary, fontSize = 13.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
@@ -307,7 +309,7 @@ private fun TabPill(label: String, selected: Boolean, onClick: () -> Unit) {
 
 @Composable
 private fun PrivacyBanner(modifier: Modifier = Modifier) {
-    Column(modifier.clip(RoundedCornerShape(14.dp)).background(CardCharcoal.copy(alpha = 0.92f))
+    Column(modifier.clip(RoundedCornerShape(14.dp)).background(CardCharcoal.copy(alpha = 0.94f))
         .border(1.dp, AccentPurple.copy(alpha = 0.5f), RoundedCornerShape(14.dp)).padding(14.dp)) {
         Text("7-day auto-delete", color = AccentPurple, fontSize = 13.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(4.dp))
@@ -319,7 +321,7 @@ private fun PrivacyBanner(modifier: Modifier = Modifier) {
 private fun ChatListItem(chat: DummyChat, onClick: () -> Unit) {
     val theme = themeFor(chat.name)
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).clip(RoundedCornerShape(14.dp))
-        .background(CardCharcoal.copy(alpha = 0.82f)).border(1.dp, theme.nameColor.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+        .background(CardCharcoal.copy(alpha = 0.9f)).border(1.dp, theme.nameColor.copy(alpha = 0.4f), RoundedCornerShape(14.dp))
         .clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         ColorfulAvatar(chat.name, 52.dp, chat.isOnline)
         Spacer(Modifier.width(12.dp))
@@ -331,10 +333,8 @@ private fun ChatListItem(chat: DummyChat, onClick: () -> Unit) {
             Spacer(Modifier.height(2.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(chat.lastMessage, color = TextSecondary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                if (chat.unread > 0) {
-                    Box(Modifier.clip(CircleShape).background(theme.nameColor).padding(horizontal = 7.dp, vertical = 2.dp), contentAlignment = Alignment.Center) {
-                        Text(chat.unread.toString(), color = OledBlack, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    }
+                if (chat.unread > 0) Box(Modifier.clip(CircleShape).background(theme.nameColor).padding(horizontal = 7.dp, vertical = 2.dp), contentAlignment = Alignment.Center) {
+                    Text(chat.unread.toString(), color = OledBlack, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
             }
             Spacer(Modifier.height(4.dp))
@@ -347,7 +347,7 @@ private fun ChatListItem(chat: DummyChat, onClick: () -> Unit) {
 private fun CallListItem(call: DummyCall, onClick: () -> Unit) {
     val theme = themeFor(call.name)
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).clip(RoundedCornerShape(14.dp))
-        .background(CardCharcoal.copy(alpha = 0.82f)).border(1.dp, theme.nameColor.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+        .background(CardCharcoal.copy(alpha = 0.9f)).border(1.dp, theme.nameColor.copy(alpha = 0.4f), RoundedCornerShape(14.dp))
         .clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         ColorfulAvatar(call.name, 48.dp)
         Spacer(Modifier.width(12.dp))
@@ -381,7 +381,7 @@ private fun ChatRoomScreen(chat: DummyChat, animType: BgAnimType, palette: BgPal
     Box(Modifier.fillMaxSize()) {
         AnimatedMessagesBackground(animType, palette)
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-            Row(Modifier.fillMaxWidth().background(CardCharcoal.copy(alpha = 0.88f)).border(1.dp, theme.nameColor.copy(alpha = 0.25f)).padding(horizontal = 4.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().background(CardCharcoal.copy(alpha = 0.92f)).border(1.dp, theme.nameColor.copy(alpha = 0.3f)).padding(horizontal = 4.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = TextPrimary) }
                 ColorfulAvatar(chat.name, 40.dp)
                 Spacer(Modifier.width(10.dp))
@@ -397,11 +397,11 @@ private fun ChatRoomScreen(chat: DummyChat, animType: BgAnimType, palette: BgPal
                 items(sampleMessages, key = { it.id }) { msg -> MessageBubble(msg, theme); Spacer(Modifier.height(8.dp)) }
             }
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(40.dp).clip(CircleShape).background(CardCharcoal.copy(alpha = 0.9f)).border(1.dp, theme.nameColor.copy(alpha = 0.4f), CircleShape).clickable { }, contentAlignment = Alignment.Center) {
+                Box(Modifier.size(40.dp).clip(CircleShape).background(CardCharcoal.copy(alpha = 0.95f)).border(1.dp, theme.nameColor.copy(alpha = 0.4f), CircleShape).clickable { }, contentAlignment = Alignment.Center) {
                     Icon(Icons.Default.PhotoCamera, "Photo", tint = theme.nameColor, modifier = Modifier.size(20.dp))
                 }
                 Spacer(Modifier.width(8.dp))
-                Row(Modifier.weight(1f).clip(RoundedCornerShape(24.dp)).background(CardCharcoal.copy(alpha = 0.92f)).border(1.dp, theme.nameColor.copy(alpha = 0.35f), RoundedCornerShape(24.dp)).padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.weight(1f).clip(RoundedCornerShape(24.dp)).background(CardCharcoal.copy(alpha = 0.95f)).border(1.dp, theme.nameColor.copy(alpha = 0.35f), RoundedCornerShape(24.dp)).padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     BasicTextField(value = input, onValueChange = { input = it }, singleLine = true, textStyle = TextStyle(color = TextPrimary, fontSize = 14.sp),
                         cursorBrush = SolidColor(theme.nameColor), modifier = Modifier.weight(1f),
                         decorationBox = { inner -> if (input.isEmpty()) Text("Message…", color = TextMuted, fontSize = 14.sp); inner() })
@@ -418,12 +418,12 @@ private fun ChatRoomScreen(chat: DummyChat, animType: BgAnimType, palette: BgPal
 @Composable
 private fun MessageBubble(msg: DummyMessage, peerTheme: UserColorTheme) {
     val align = if (msg.isMine) Alignment.CenterEnd else Alignment.CenterStart
-    val bg = if (msg.isMine) AccentPurple.copy(alpha = 0.35f) else CardCharcoal.copy(alpha = 0.88f)
-    val border = if (msg.isMine) AccentPurple.copy(alpha = 0.55f) else peerTheme.nameColor.copy(alpha = 0.4f)
+    val bg = if (msg.isMine) AccentPurple.copy(alpha = 0.4f) else CardCharcoal.copy(alpha = 0.92f)
+    val border = if (msg.isMine) AccentPurple.copy(alpha = 0.6f) else peerTheme.nameColor.copy(alpha = 0.45f)
     Box(Modifier.fillMaxWidth(), contentAlignment = align) {
         Column(Modifier.widthIn(max = 280.dp).clip(RoundedCornerShape(16.dp)).background(bg).border(1.dp, border, RoundedCornerShape(16.dp)).padding(10.dp)) {
             if (msg.isPhoto) {
-                Box(Modifier.fillMaxWidth().height(160.dp).clip(RoundedCornerShape(12.dp)).background(Brush.linearGradient(listOf(peerTheme.avatarStart.copy(alpha = 0.45f), peerTheme.avatarEnd.copy(alpha = 0.3f)))), contentAlignment = Alignment.Center) {
+                Box(Modifier.fillMaxWidth().height(160.dp).clip(RoundedCornerShape(12.dp)).background(Brush.linearGradient(listOf(peerTheme.avatarStart.copy(alpha = 0.5f), peerTheme.avatarEnd.copy(alpha = 0.35f)))), contentAlignment = Alignment.Center) {
                     Text("📷 Photo", color = TextPrimary, fontSize = 14.sp)
                 }
                 Spacer(Modifier.height(6.dp))
@@ -441,7 +441,7 @@ private fun ActiveCallScreen(peer: DummyChat, isVideo: Boolean, animType: BgAnim
     val accent = if (isVideo) Color(0xFFF472B6) else Color(0xFF22D3EE)
     Box(Modifier.fillMaxSize()) {
         AnimatedMessagesBackground(animType, palette)
-        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.25f)))
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.2f)))
         Column(Modifier.align(Alignment.Center).statusBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
             ColorfulAvatar(peer.name, 120.dp)
             Spacer(Modifier.height(16.dp))
@@ -449,7 +449,7 @@ private fun ActiveCallScreen(peer: DummyChat, isVideo: Boolean, animType: BgAnim
             Spacer(Modifier.height(6.dp))
             Text(if (isVideo) "Video call · Connecting…" else "Audio call · Connecting…", color = TextSecondary, fontSize = 14.sp)
             Spacer(Modifier.height(8.dp))
-            Text("Call history auto-deletes in ${peer.daysLeft}d", color = theme.nameColor.copy(alpha = 0.9f), fontSize = 12.sp)
+            Text("Call history auto-deletes in ${peer.daysLeft}d", color = theme.nameColor.copy(alpha = 0.95f), fontSize = 12.sp)
         }
         Row(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 48.dp), horizontalArrangement = Arrangement.spacedBy(28.dp), verticalAlignment = Alignment.CenterVertically) {
             CallControlButton(Icons.Default.Mic, "Mute", accent) {}
@@ -467,7 +467,7 @@ private fun ActiveCallScreen(peer: DummyChat, isVideo: Boolean, animType: BgAnim
 @Composable
 private fun CallControlButton(icon: ImageVector, label: String, accent: Color, onClick: () -> Unit) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(52.dp).clip(CircleShape).background(CardCharcoal.copy(alpha = 0.9f)).border(1.dp, accent.copy(alpha = 0.55f), CircleShape).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(52.dp).clip(CircleShape).background(CardCharcoal.copy(alpha = 0.95f)).border(1.dp, accent.copy(alpha = 0.55f), CircleShape).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
             Icon(icon, label, tint = accent, modifier = Modifier.size(22.dp))
         }
         Spacer(Modifier.height(6.dp))
