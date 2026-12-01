@@ -194,6 +194,7 @@ fun MediaUploadScreen(
                     .background(OledBlack)
                     .statusBarsPadding()
             ) {
+                // Only back and reset: the upload type is already chosen in the Creation Studio.
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -210,12 +211,6 @@ fun MediaUploadScreen(
                             tint = TextPrimary
                         )
                     }
-                    Text(
-                        text = "New Upload",
-                        color = TextPrimary,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold
-                    )
                     Spacer(modifier = Modifier.weight(1f))
                     if (selectedMediaUri != null && uploadPhase is UploadPhase.Idle) {
                         Text(
@@ -227,54 +222,6 @@ fun MediaUploadScreen(
                                 .clickable { selectedMediaUri = null }
                                 .padding(end = 16.dp)
                         )
-                    }
-                }
-
-                // Category Filter Tabs
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 6.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(DarkSurfaceMedium)
-                        .padding(4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    UploadCategory.entries.forEach { category ->
-                        val isSelected = selectedCategory == category
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(if (isSelected) NeonPurple else Color.Transparent)
-                                .clickable(enabled = uploadPhase is UploadPhase.Idle) {
-                                    if (selectedCategory != category) {
-                                        selectedCategory = category
-                                        selectedMediaUri = null // Reset selection on tab switch
-                                    }
-                                }
-                                .padding(vertical = 8.dp)
-                                .testTag("upload_tab_${category.name}"),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Icon(
-                                    imageVector = category.icon,
-                                    contentDescription = category.label,
-                                    tint = if (isSelected) OledBlack else TextSecondary,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Text(
-                                    text = category.label,
-                                    color = if (isSelected) OledBlack else TextSecondary,
-                                    fontSize = 12.sp,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
-                                )
-                            }
-                        }
                     }
                 }
             }
@@ -354,69 +301,6 @@ fun MediaUploadScreen(
                             fontSize = 12.sp,
                             textAlign = TextAlign.Center
                         )
-
-                        Spacer(modifier = Modifier.height(4.dp))
-
-                        // Dual quick-picker actions
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(DarkSurfaceMedium)
-                                    .clickable {
-                                        mediaPickerLauncher.launch(
-                                            PickVisualMediaRequest(selectedCategory.visualMediaType)
-                                        )
-                                    }
-                                    .padding(horizontal = 10.dp, vertical = 6.dp)
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Image,
-                                        contentDescription = "Gallery",
-                                        tint = NeonPurple,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                    Text(
-                                        text = "Gallery Picker",
-                                        color = TextPrimary,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                }
-                            }
-
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(DarkSurfaceMedium)
-                                    .clickable {
-                                        filePickerLauncher.launch("*/*")
-                                    }
-                                    .padding(horizontal = 10.dp, vertical = 6.dp)
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.AttachFile,
-                                        contentDescription = "Device Files",
-                                        tint = CyberCyan,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                    Text(
-                                        text = "Browse Files (*/*)",
-                                        color = TextPrimary,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                }
-                            }
-                        }
                     }
                 }
             } else {
