@@ -61,6 +61,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 
 internal val PitchBlack = Color(0xFF0B0B0F)
 internal val CardCharcoal = Color(0xFF16161E)
@@ -132,26 +135,33 @@ fun MessagesScreen(onClose: () -> Unit, modifier: Modifier = Modifier) {
                 .take(20)
                 .forEach { document ->
                     launch {
-                        val credentials = repository.createCallCredentials(document.chatId, "voice").getOrNull()
-                            ?: return@launch
-                        val monitor = com.example.call.CallSignalingClient()
-                        monitor.connect(credentials.roomId, credentials.token, object : com.example.call.CallSignalingClient.Listener {
-                            override fun onEvent(event: org.json.JSONObject) {
-                                if (event.optString("type") != "invite" || event.optString("userId") == credentials.userId) return
-                                val chat = realChats.firstOrNull { it.id == document.chatId } ?: return
-                                val kind = event.optString("kind", "voice")
-                                mainScope.launch {
-                                    if (inCallWith == null) {
-                                        isIncomingCall = true
-                                        isVideoCall = kind == "video"
-                                        inCallWith = chat
+                        while (isActive) {
+                            val credentials = repository.createCallCredentials(document.chatId, "voice").getOrNull()
+                            if (credentials == null) {
+                                delay(5_000)
+                                continue
+                            }
+                            val disconnected = CompletableDeferred<Unit>()
+                            val monitor = com.example.call.CallSignalingClient()
+                            monitor.connect(credentials.roomId, credentials.token, object : com.example.call.CallSignalingClient.Listener {
+                                override fun onEvent(event: org.json.JSONObject) {
+                                    if (event.optString("type") != "invite" || event.optString("userId") == credentials.userId) return
+                                    val chat = realChats.firstOrNull { it.id == document.chatId } ?: return
+                                    val kind = event.optString("kind", "voice")
+                                    mainScope.launch {
+                                        if (inCallWith == null) {
+                                            isIncomingCall = true
+                                            isVideoCall = kind == "video"
+                                            inCallWith = chat
+                                        }
                                     }
                                 }
-                            }
-                            override fun onClosed(reason: String) = Unit
-                            override fun onFailure(error: Throwable) = Unit
-                        })
-                        awaitCancellation()
+                                override fun onClosed(reason: String) { disconnected.complete(Unit) }
+                                override fun onFailure(error: Throwable) { disconnected.complete(Unit) }
+                            })
+                            disconnected.await()
+                            delay(1_500)
+                        }
                     }
                 }
         }
