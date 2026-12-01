@@ -160,6 +160,7 @@ fun MessagesScreen(onClose: () -> Unit, modifier: Modifier = Modifier) {
                                 override fun onFailure(error: Throwable) { disconnected.complete(Unit) }
                             })
                             disconnected.await()
+                            while (inCallWith != null && isActive) delay(1_000)
                             delay(1_500)
                         }
                     }
