@@ -57,7 +57,7 @@ class WebRtcClient(
             override fun onConnectionChange(state: PeerConnection.PeerConnectionState) = onConnectionState(state)
             override fun onIceConnectionReceivingChange(receiving: Boolean) = Unit
             override fun onIceGatheringChange(state: PeerConnection.IceGatheringState) = Unit
-            override fun onIceCandidate(candidate: IceCandidate) = onIceCandidate(candidate)
+            override fun onIceCandidate(candidate: IceCandidate) { this@WebRtcClient.onIceCandidate(candidate) }
             override fun onIceCandidatesRemoved(candidates: Array<out IceCandidate>) = Unit
             override fun onAddStream(stream: org.webrtc.MediaStream) = Unit
             override fun onRemoveStream(stream: org.webrtc.MediaStream) = Unit
