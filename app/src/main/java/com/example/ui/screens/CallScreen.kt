@@ -24,6 +24,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalContext
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.core.content.ContextCompat
 import com.example.call.AudioRoute
 import com.example.call.CallController
 import com.example.call.CallKind
@@ -47,8 +52,19 @@ internal fun CallScreen(
     val controller = remember(context, chatId) { CallController(context, CallSignalingClient()) }
     val state by controller.state.collectAsState()
     var elapsedSeconds by remember { mutableIntStateOf(0) }
+    var hasAudioPermission by remember {
+        mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
+    }
+    val audioPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        hasAudioPermission = granted
+        if (!granted) controller.fail("Microphone permission is required to make a voice call")
+    }
 
-    LaunchedEffect(chatId, peerUserId, isVideo, isIncoming) {
+    LaunchedEffect(chatId, peerUserId, isVideo, isIncoming, hasAudioPermission) {
+        if (!hasAudioPermission) {
+            if (state.status == CallStatus.IDLE) audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            return@LaunchedEffect
+        }
         if (chatId.isBlank() || peerUserId.isBlank()) {
             controller.fail("This conversation has no verified recipient identity")
             return@LaunchedEffect
