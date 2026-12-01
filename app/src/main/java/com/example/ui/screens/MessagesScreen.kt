@@ -1,3 +1,1 @@
-package com.example.ui.screens
-
-// FILE TOO LARGE - will use push_files
+RESTORE_FROM_LOCAL_ARTIFACTS_60KB
