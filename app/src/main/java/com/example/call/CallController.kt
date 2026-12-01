@@ -15,6 +15,8 @@ class CallController(
     private val signaling: CallSignalingClient
 ) {
     private val _state = MutableStateFlow(CallUiState())
+    private var pendingOffer: String? = null
+    private var peerCreated = false
     val state: StateFlow<CallUiState> = _state.asStateFlow()
     private val rtc = WebRtcClient(context, ::sendIceCandidate) { connection ->
         if (connection == PeerConnection.PeerConnectionState.CONNECTED) {
@@ -24,19 +26,69 @@ class CallController(
         }
     }
 
-    fun startOutgoing(roomId: String, kind: CallKind, token: String, peerName: String) {
+    fun startOutgoing(
+        roomId: String,
+        kind: CallKind,
+        token: String,
+        peerName: String,
+        localUserId: String,
+        peerUserId: String
+    ) {
+        pendingOffer = null
+        peerCreated = false
         _state.value = CallUiState(
             callId = roomId, kind = kind, status = CallStatus.OUTGOING,
-            participants = listOf(CallParticipant("local", "You", isLocal = true), CallParticipant("remote", peerName))
+            participants = listOf(
+                CallParticipant(localUserId, "You", isLocal = true),
+                CallParticipant(peerUserId, peerName)
+            )
         )
         rtc.createPeer(listOf(PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer()), enableVideo = kind != CallKind.VOICE)
+        peerCreated = true
         signaling.connect(roomId, token, listener)
     }
 
-    fun acceptIncoming(iceServers: List<PeerConnection.IceServer>) {
-        rtc.createPeer(iceServers, enableVideo = _state.value.kind != CallKind.VOICE)
+    fun listenIncoming(roomId: String, token: String, peerName: String, localUserId: String, peerUserId: String, kind: CallKind) {
+        pendingOffer = null
+        peerCreated = false
+        _state.value = CallUiState(
+            callId = roomId,
+            kind = kind,
+            status = CallStatus.CONNECTING,
+            participants = listOf(
+                CallParticipant(localUserId, "You", isLocal = true),
+                CallParticipant(peerUserId, peerName)
+            )
+        )
+        signaling.connect(roomId, token, listener)
+    }
+
+    fun acceptIncoming(iceServers: List<PeerConnection.IceServer> = listOf(
+        PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer()
+    )) {
+        if (!peerCreated) {
+            rtc.createPeer(iceServers, enableVideo = _state.value.kind != CallKind.VOICE)
+            peerCreated = true
+        }
         _state.value = _state.value.copy(status = CallStatus.CONNECTING)
         signaling.send("accept")
+        pendingOffer?.let { offer ->
+            pendingOffer = null
+            answerOffer(offer)
+        }
+    }
+
+    private fun answerOffer(sdpText: String) {
+        if (!peerCreated) {
+            rtc.createPeer(listOf(PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer()), enableVideo = _state.value.kind != CallKind.VOICE)
+            peerCreated = true
+        }
+        val offer = SessionDescription(SessionDescription.Type.OFFER, sdpText)
+        rtc.setRemoteDescription(offer) { _state.value = _state.value.copy(lastError = it, status = CallStatus.FAILED) }
+        rtc.createAnswer({ answer ->
+            rtc.setLocalDescription(answer) { _state.value = _state.value.copy(lastError = it, status = CallStatus.FAILED) }
+            signaling.send("answer", JSONObject().put("sdp", answer.description))
+        }) { _state.value = _state.value.copy(status = CallStatus.FAILED, lastError = it) }
     }
 
     fun rejectIncoming() {
@@ -91,16 +143,14 @@ class CallController(
                 "accept" -> _state.value = _state.value.copy(status = CallStatus.CONNECTING)
                 "reject", "end", "room-ended" -> _state.value = _state.value.copy(status = CallStatus.ENDED)
                 "offer" -> {
-                    if (_state.value.status == CallStatus.INCOMING) {
-                        rtc.createPeer(listOf(PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer()), enableVideo = _state.value.kind != CallKind.VOICE)
-                        _state.value = _state.value.copy(status = CallStatus.CONNECTING)
+                    val sdpText = event.optString("sdp")
+                    if (sdpText.isBlank()) {
+                        _state.value = _state.value.copy(status = CallStatus.FAILED, lastError = "Caller sent an empty offer")
+                    } else if (_state.value.status == CallStatus.INCOMING || _state.value.status == CallStatus.CONNECTING && !peerCreated) {
+                        pendingOffer = sdpText
+                    } else if (_state.value.status == CallStatus.CONNECTING) {
+                        answerOffer(sdpText)
                     }
-                    val sdp = SessionDescription(SessionDescription.Type.OFFER, event.optString("sdp"))
-                    rtc.setRemoteDescription(sdp) { _state.value = _state.value.copy(lastError = it) }
-                    rtc.createAnswer({ answer ->
-                        rtc.setLocalDescription(answer) { _state.value = _state.value.copy(lastError = it) }
-                        signaling.send("answer", JSONObject().put("sdp", answer.description))
-                    }) { _state.value = _state.value.copy(lastError = it) }
                 }
                 "answer" -> rtc.setRemoteDescription(SessionDescription(SessionDescription.Type.ANSWER, event.optString("sdp"))) {
                     _state.value = _state.value.copy(lastError = it)
@@ -120,6 +170,8 @@ class CallController(
 
     fun end() {
         signaling.send("end")
+        pendingOffer = null
+        peerCreated = false
         signaling.close()
         rtc.closePeer()
         _state.value = _state.value.copy(status = CallStatus.ENDED)
