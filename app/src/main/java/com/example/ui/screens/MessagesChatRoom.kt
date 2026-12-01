@@ -16,6 +16,7 @@ import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -130,7 +131,7 @@ internal fun ChatRoomScreen(
         scope.launch { snackbar.showSnackbar(msg) }
     }
 
-    val galleryLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+    val galleryLauncher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
         uri?.let {
             pendingPhotoUri = it.toString()
             showFb("Photo ready — tap Send when you’re ready")
@@ -261,7 +262,7 @@ internal fun ChatRoomScreen(
                     Spacer(Modifier.width(6.dp))
                     Box(
                         Modifier.size(36.dp).clip(CircleShape).background(PitchBlack).border(1.dp, DarkBorder, CircleShape)
-                            .clickable { galleryLauncher.launch("image/*") },
+                            .clickable { galleryLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                         contentAlignment = Alignment.Center
                     ) { Icon(Icons.Default.Image, "Gallery", tint = TextSecondary, modifier = Modifier.size(18.dp)) }
                     Spacer(Modifier.width(6.dp))
@@ -324,7 +325,7 @@ internal fun ChatRoomScreen(
             AttachmentSheet(theme = theme, onDismiss = { showAttach = false }, onPick = { kind ->
                 showAttach = false
                 when (kind) {
-                    "gallery" -> galleryLauncher.launch("image/*")
+                    "gallery" -> galleryLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                     "camera" -> cameraPermission.launch(android.Manifest.permission.CAMERA)
                     "file" -> fileLauncher.launch("*/*")
                     "audio" -> { isRecording = true; showFb("Voice note — demo UI") }
