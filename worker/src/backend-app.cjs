@@ -319,11 +319,53 @@ app.post("/api/auth/google", firebaseAuth, async (req, res, next) => {
 });
 
 
-// Short-lived, call-scoped token. Separate from the 7-day app JWT.
-app.post("/api/calls/token", requireAuth, (req, res) => {
-  const token = jwt.sign({ sub: req.user._id.toString(), scope: "call:signal" }, runtimeEnv.JWT_SECRET,
-    { expiresIn: "10m", issuer: "bbiso-api", audience: "bbiso-call" });
-  return res.json({ token, userId: req.user._id.toString(), expiresInSeconds: 600 });
+// Short-lived call token bound to a real MongoDB chat and its actual participants.
+app.post("/api/calls/token", requireAuth, async (req, res, next) => {
+  try {
+    const schema = z.object({
+      chatId: z.string().regex(/^[a-f0-9]{24}$/i),
+      kind: z.enum(["voice", "video", "group"]).default("voice")
+    }).strict();
+    const parsed = schema.safeParse(req.body || {});
+    if (!parsed.success) return res.status(400).json({ error: "A valid chatId and call kind are required" });
+
+    const chat = await Chat.findOne({
+      _id: parsed.data.chatId,
+      participants: req.user._id
+    }).select("_id participants").lean();
+    if (!chat) return res.status(404).json({ error: "Chat not found or you are not a participant" });
+
+    const participantIds = (chat.participants || []).map(id => String(id));
+    const userId = String(req.user._id);
+    if (!participantIds.includes(userId) || participantIds.length < 2) {
+      return res.status(403).json({ error: "This chat is not eligible for calling" });
+    }
+
+    const roomId = String(chat._id);
+    const token = jwt.sign({
+      sub: userId,
+      scope: "call:signal",
+      roomId,
+      chatId: roomId,
+      participantIds,
+      kind: parsed.data.kind
+    }, runtimeEnv.JWT_SECRET, {
+      expiresIn: "10m",
+      issuer: "bbiso-api",
+      audience: "bbiso-call"
+    });
+    return res.json({
+      token,
+      userId,
+      roomId,
+      chatId: roomId,
+      participantIds,
+      kind: parsed.data.kind,
+      expiresInSeconds: 600
+    });
+  } catch (error) {
+    return next(error);
+  }
 });
 
 app.get("/api/users/handle-availability", requireAuth, async (req, res, next) => {
