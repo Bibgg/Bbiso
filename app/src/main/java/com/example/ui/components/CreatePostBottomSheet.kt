@@ -158,11 +158,12 @@ fun CreatePostBottomSheet(
                     modifier = Modifier.weight(1f)
                 )
                 FormatPill(
-                    label = "Forum",
+                    label = "Community",
                     icon = Icons.Default.Forum,
                     isSelected = selectedFormat == PostFormat.FORUM,
                     onClick = { selectedFormat = PostFormat.FORUM },
-                    modifier = Modifier.weight(1f)
+                    // Wider than the others so the longer word stays on one line.
+                    modifier = Modifier.weight(1.35f)
                 )
             }
 
