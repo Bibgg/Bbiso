@@ -684,13 +684,8 @@ private fun exportChatPhoto(context: Context, source: Uri, rotation: Int, filter
     var filtered: Bitmap? = null
     return try {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        source.scheme?.let { scheme ->
-            if (scheme == "content" || scheme == "file") {
-                // Decode bounds first, then sample large photos to keep editing memory-safe on low-RAM phones.
-            }
-        }
-        val resolver = source // URI is resolved by the content resolver supplied from the caller below.
-        context.contentResolver.openInputStream(resolver)?.use { BitmapFactory.decodeStream(it, null, bounds) } ?: return null
+        // Sample large photos to keep editing memory-safe on low-RAM phones.
+        context.contentResolver.openInputStream(source)?.use { BitmapFactory.decodeStream(it, null, bounds) } ?: return null
         var sample = 1
         while (bounds.outWidth / sample > 2048 || bounds.outHeight / sample > 2048) sample *= 2
         val opts = BitmapFactory.Options().apply { inSampleSize = sample; inPreferredConfig = Bitmap.Config.ARGB_8888 }
