@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.Community
 import com.example.data.model.PostFormat
+import com.example.data.model.SubCommunities
 import com.example.ui.theme.CyberCyan
 import com.example.ui.theme.DarkBorder
 import com.example.ui.theme.DarkSurfaceLow
@@ -84,7 +85,8 @@ fun CreatePostBottomSheet(
     var titleText by remember { mutableStateOf("") }
     var bodyText by remember { mutableStateOf("") }
     var tagText by remember { mutableStateOf("") }
-    var selectedCommunity by remember { mutableStateOf(communities.firstOrNull()) }
+    val communityOptions = communities.ifEmpty { SubCommunities.all }
+    var selectedCommunity by remember { mutableStateOf(communityOptions.firstOrNull()) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -182,7 +184,7 @@ fun CreatePostBottomSheet(
                         fontWeight = FontWeight.SemiBold
                     )
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(communities) { comm ->
+                        items(communityOptions) { comm ->
                             val isSelected = selectedCommunity?.id == comm.id
                             Box(
                                 modifier = Modifier
@@ -343,7 +345,10 @@ fun CreatePostBottomSheet(
             Button(
                 onClick = {
                     if (isValid) {
-                        val tags = tagText.split(",").map { it.trim().removePrefix("#") }.filter { it.isNotBlank() }
+                        val typedTags = tagText.split(",").map { it.trim().removePrefix("#") }.filter { it.isNotBlank() }
+                        // The server keeps at most 10 tags, so the sub-community goes first.
+                        val communitySlug = if (selectedFormat == PostFormat.FORUM) selectedCommunity?.slug else null
+                        val tags = (listOfNotNull(communitySlug) + typedTags).distinct().take(10)
                         val title = if (selectedFormat == PostFormat.TUBE || selectedFormat == PostFormat.FORUM) titleText.trim() else null
                         if (selectedFormat == PostFormat.TUBE || selectedFormat == PostFormat.SNAP) {
                             onDismiss()
