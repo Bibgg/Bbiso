@@ -14,6 +14,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import android.webkit.MimeTypeMap
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -87,6 +88,20 @@ internal fun readOpenableMeta(context: Context, uri: Uri): Pair<String, String> 
         name = uri.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':') ?: "file"
         if (name.startsWith("msf:") || name.all { it.isDigit() || it == '-' }) name = "attachment"
     }
+    if (sizeBytes < 0L) {
+        try {
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                val buffer = ByteArray(16 * 1024)
+                var total = 0L
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    total += read
+                }
+                sizeBytes = total
+            }
+        } catch (_: Exception) { }
+    }
     val sizeLabel = when {
         sizeBytes < 0L -> "—"
         sizeBytes < 1024L -> "$sizeBytes B"
@@ -133,11 +148,12 @@ internal fun ChatRoomScreen(
 
     val galleryLauncher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
         uri?.let {
+            try { context.contentResolver.takePersistableUriPermission(it, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
             pendingPhotoUri = it.toString()
             showFb("Photo ready — tap Send when you’re ready")
         }
     }
-    val fileLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+    val fileLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         uri?.let {
             try { context.contentResolver.takePersistableUriPermission(it, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
             val (name, sizeLabel) = readOpenableMeta(context, it)
@@ -204,9 +220,17 @@ internal fun ChatRoomScreen(
                         ChatMessageBubble(
                             msg = msg,
                             peerTheme = theme,
-                            onSavePhoto = { m -> showFb(if (saveImageToGallery(context, m.photoUri)) "Saved to Phone ✓" else "Could not save — pick a Gallery photo for real save") },
+                            onSavePhoto = { m ->
+                val saved = saveImageToGallery(context, m.photoUri)
+                showFb(if (saved) "Saved to Phone ✓" else "Could not save photo")
+                saved
+            },
                             onOpenFile = { m -> openUri(context, m.fileUri, m.fileName); showFb("Opening ${m.fileName ?: "file"}…") },
-                            onSaveFile = { m -> showFb(if (saveFileToDownloads(context, m.fileUri, m.fileName)) "Saved to Downloads ✓" else "Pick a real file via + → File to save") },
+                            onSaveFile = { m ->
+                val saved = saveFileToDownloads(context, m.fileUri, m.fileName)
+                showFb(if (saved) "Saved to Downloads ✓" else "Could not save file")
+                saved
+            },
                             onOpenPhoto = { uri -> fullscreenPhotoUri = uri }
                         )
                         Spacer(Modifier.height(8.dp))
@@ -327,7 +351,7 @@ internal fun ChatRoomScreen(
                 when (kind) {
                     "gallery" -> galleryLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                     "camera" -> cameraPermission.launch(android.Manifest.permission.CAMERA)
-                    "file" -> fileLauncher.launch("*/*")
+                    "file" -> fileLauncher.launch(arrayOf("*/*"))
                     "audio" -> { isRecording = true; showFb("Voice note — demo UI") }
                     "location" -> locationPermission.launch(android.Manifest.permission.ACCESS_FINE_LOCATION)
                     "contacts" -> {
@@ -384,9 +408,11 @@ internal fun saveImageToGallery(context: Context, uriStr: String?): Boolean {
     return try {
         val src = Uri.parse(uriStr)
         val resolver = context.contentResolver
+        val mime = resolver.getType(src) ?: "image/jpeg"
+        val extension = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime) ?: "jpg"
         val values = ContentValues().apply {
-            put(MediaStore.Images.Media.DISPLAY_NAME, "OmniBox_${System.currentTimeMillis()}.jpg")
-            put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+            put(MediaStore.Images.Media.DISPLAY_NAME, "Bbiso_${System.currentTimeMillis()}.$extension")
+            put(MediaStore.Images.Media.MIME_TYPE, mime)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) put(MediaStore.Images.Media.IS_PENDING, 1)
         }
         val outUri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return false
@@ -415,30 +441,39 @@ internal fun saveImageToGallery(context: Context, uriStr: String?): Boolean {
 }
 
 internal fun saveFileToDownloads(context: Context, uriStr: String?, fileName: String?): Boolean {
-    if (uriStr == null) return false
+    if (uriStr.isNullOrBlank()) return false
+    val resolver = context.contentResolver
+    var destination: Uri? = null
     return try {
-        val src = Uri.parse(uriStr)
-        val resolver = context.contentResolver
-        val name = fileName?.takeIf { it.isNotBlank() && !it.startsWith("msf:") } ?: "OmniBox_${System.currentTimeMillis()}.bin"
-        val mime = resolver.getType(src) ?: "application/octet-stream"
+        val source = Uri.parse(uriStr)
+        val name = fileName?.takeIf { it.isNotBlank() && !it.startsWith("msf:") }
+            ?: "Bbiso_${System.currentTimeMillis()}.bin"
+        val mime = resolver.getType(source) ?: "application/octet-stream"
         val values = ContentValues().apply {
             put(MediaStore.Downloads.DISPLAY_NAME, name)
             put(MediaStore.Downloads.MIME_TYPE, mime)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) put(MediaStore.Downloads.IS_PENDING, 1)
         }
-        val collection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
-            MediaStore.Downloads.EXTERNAL_CONTENT_URI else MediaStore.Files.getContentUri("external")
-        val outUri = resolver.insert(collection, values) ?: return false
-        resolver.openInputStream(src)?.use { input ->
-            resolver.openOutputStream(outUri)?.use { output -> input.copyTo(output) }
-        } ?: return false
+        val collection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            MediaStore.Downloads.EXTERNAL_CONTENT_URI
+        } else {
+            MediaStore.Files.getContentUri("external")
+        }
+        destination = resolver.insert(collection, values) ?: return false
+        val input = resolver.openInputStream(source)
+            ?: throw IllegalStateException("Unable to read selected file")
+        val output = resolver.openOutputStream(destination!!)
+            ?: throw IllegalStateException("Unable to write Downloads file")
+        input.use { sourceStream -> output.use { targetStream -> sourceStream.copyTo(targetStream) } }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            values.clear()
-            values.put(MediaStore.Downloads.IS_PENDING, 0)
-            resolver.update(outUri, values, null, null)
+            val publish = ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }
+            if (resolver.update(destination!!, publish, null, null) <= 0) {
+                throw IllegalStateException("Unable to publish Downloads file")
+            }
         }
         true
     } catch (e: Exception) {
+        destination?.let { try { resolver.delete(it, null, null) } catch (_: Exception) { } }
         e.printStackTrace()
         false
     }
@@ -521,15 +556,17 @@ internal fun AttachmentSheet(theme: UserColorTheme, onDismiss: () -> Unit, onPic
 internal fun ChatMessageBubble(
     msg: DummyChatMessage,
     peerTheme: UserColorTheme,
-    onSavePhoto: (DummyChatMessage) -> Unit,
+    onSavePhoto: (DummyChatMessage) -> Boolean,
     onOpenFile: (DummyChatMessage) -> Unit,
-    onSaveFile: (DummyChatMessage) -> Unit,
+    onSaveFile: (DummyChatMessage) -> Boolean,
     onOpenPhoto: (String) -> Unit = {}
 ) {
     val align = if (msg.isMine) Alignment.CenterEnd else Alignment.CenterStart
     val bg = if (msg.isMine) Color(0xE6A855F7) else Color(0xF216161E)
     val border = if (msg.isMine) AccentPurple else peerTheme.nameColor.copy(alpha = 0.5f)
     val context = LocalContext.current
+    var photoSaved by remember(msg.id) { mutableStateOf(false) }
+    var fileSaved by remember(msg.id) { mutableStateOf(false) }
     Box(Modifier.fillMaxWidth(), contentAlignment = align) {
         Column(
             Modifier.widthIn(max = 280.dp).clip(RoundedCornerShape(16.dp)).background(bg)
@@ -577,10 +614,10 @@ internal fun ChatMessageBubble(
                             Modifier.clip(RoundedCornerShape(8.dp))
                                 .background(if (msg.isMine) Color.Black.copy(alpha = 0.25f) else peerTheme.nameColor.copy(alpha = 0.2f))
                                 .border(1.dp, if (msg.isMine) Color.White.copy(alpha = 0.5f) else peerTheme.nameColor.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
-                                .clickable { onSavePhoto(msg) }
+                                .clickable { if (!photoSaved) photoSaved = onSavePhoto(msg) }
                                 .padding(horizontal = 10.dp, vertical = 5.dp)
                         ) {
-                            Text("Save to Phone", color = if (msg.isMine) Color.White else peerTheme.nameColor, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Text(if (photoSaved) "Saved to Phone ✓" else "Save to Phone", color = if (msg.isMine) Color.White else peerTheme.nameColor, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         }
                         Spacer(Modifier.width(8.dp))
                         Text("7d auto-delete", color = if (msg.isMine) Color.White.copy(alpha = 0.75f) else TextMuted, fontSize = 11.sp)
@@ -616,9 +653,9 @@ internal fun ChatMessageBubble(
                         Box(
                             Modifier.clip(RoundedCornerShape(8.dp)).background(PitchBlack)
                                 .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
-                                .clickable { onSaveFile(msg) }
+                                .clickable { if (!fileSaved) fileSaved = onSaveFile(msg) }
                                 .padding(horizontal = 12.dp, vertical = 6.dp)
-                        ) { Text("Save", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium) }
+                        ) { Text(if (fileSaved) "Saved to Downloads ✓" else "Save", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium) }
                     }
                 }
                 else -> Text(msg.text.orEmpty(), color = Color.White, fontSize = 14.sp, lineHeight = 18.sp)
@@ -628,8 +665,6 @@ internal fun ChatMessageBubble(
         }
     }
 }
-
-@Composable
 
 @Composable
 private fun PhotoEditOverlay(
@@ -721,6 +756,7 @@ private fun exportChatPhoto(context: Context, source: Uri, rotation: Int, filter
     }
 }
 
+@Composable
 internal fun FullScreenPhotoPreview(
     photoUri: String,
     onDismiss: () -> Unit,
