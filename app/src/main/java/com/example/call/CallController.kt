@@ -1,6 +1,7 @@
 package com.example.call
 
 import android.content.Context
+import android.media.AudioManager
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -36,6 +37,10 @@ class CallController(
     ) {
         pendingOffer = null
         peerCreated = false
+        (context.getSystemService(Context.AUDIO_SERVICE) as AudioManager).apply {
+            mode = AudioManager.MODE_IN_COMMUNICATION
+            isSpeakerphoneOn = false
+        }
         _state.value = CallUiState(
             callId = roomId, kind = kind, status = CallStatus.OUTGOING,
             participants = listOf(
@@ -51,6 +56,10 @@ class CallController(
     fun listenIncoming(roomId: String, token: String, peerName: String, localUserId: String, peerUserId: String, kind: CallKind) {
         pendingOffer = null
         peerCreated = false
+        (context.getSystemService(Context.AUDIO_SERVICE) as AudioManager).apply {
+            mode = AudioManager.MODE_IN_COMMUNICATION
+            isSpeakerphoneOn = false
+        }
         _state.value = CallUiState(
             callId = roomId,
             kind = kind,
@@ -109,7 +118,16 @@ class CallController(
     }
 
     fun switchCamera() { rtc.switchCamera(); _state.value = _state.value.copy(frontCamera = !_state.value.frontCamera) }
-    fun setAudioRoute(route: AudioRoute) { _state.value = _state.value.copy(audioRoute = route) }
+    fun setAudioRoute(route: AudioRoute) {
+        val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        audio.mode = AudioManager.MODE_IN_COMMUNICATION
+        audio.isSpeakerphoneOn = route == AudioRoute.SPEAKER
+        _state.value = _state.value.copy(audioRoute = route)
+    }
+
+    fun fail(message: String) {
+        _state.value = _state.value.copy(status = CallStatus.FAILED, lastError = message)
+    }
     fun setMiniBarVisible(visible: Boolean) { _state.value = _state.value.copy(miniBarVisible = visible) }
     fun setScreenSharing(enabled: Boolean) { _state.value = _state.value.copy(screenSharing = enabled); signaling.send("screen-share-state", JSONObject().put("enabled", enabled)) }
     fun setCaptionsEnabled(enabled: Boolean) { _state.value = _state.value.copy(captionsEnabled = enabled) }
@@ -174,6 +192,10 @@ class CallController(
         peerCreated = false
         signaling.close()
         rtc.closePeer()
+        (context.getSystemService(Context.AUDIO_SERVICE) as AudioManager).apply {
+            isSpeakerphoneOn = false
+            mode = AudioManager.MODE_NORMAL
+        }
         _state.value = _state.value.copy(status = CallStatus.ENDED)
     }
 
