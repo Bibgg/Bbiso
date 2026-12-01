@@ -93,11 +93,19 @@ class CallController(
             peerCreated = true
         }
         val offer = SessionDescription(SessionDescription.Type.OFFER, sdpText)
-        rtc.setRemoteDescription(offer) { _state.value = _state.value.copy(lastError = it, status = CallStatus.FAILED) }
-        rtc.createAnswer({ answer ->
-            rtc.setLocalDescription(answer) { _state.value = _state.value.copy(lastError = it, status = CallStatus.FAILED) }
-            signaling.send("answer", JSONObject().put("sdp", answer.description))
-        }) { _state.value = _state.value.copy(status = CallStatus.FAILED, lastError = it) }
+        rtc.setRemoteDescription(offer, {
+            rtc.createAnswer({ answer ->
+                rtc.setLocalDescription(answer, {
+                    signaling.send("answer", JSONObject().put("sdp", answer.description))
+                }) { error ->
+                    _state.value = _state.value.copy(status = CallStatus.FAILED, lastError = error)
+                }
+            }) { error ->
+                _state.value = _state.value.copy(status = CallStatus.FAILED, lastError = error)
+            }
+        }) { error ->
+            _state.value = _state.value.copy(lastError = error, status = CallStatus.FAILED)
+        }
     }
 
     fun rejectIncoming() {
@@ -143,8 +151,11 @@ class CallController(
                 "connected" -> if (_state.value.status == CallStatus.OUTGOING) {
                     signaling.send("invite", JSONObject().put("kind", _state.value.kind.name.lowercase()))
                     rtc.createOffer({ offer ->
-                        rtc.setLocalDescription(offer) { _state.value = _state.value.copy(lastError = it) }
-                        signaling.send("offer", JSONObject().put("sdp", offer.description).put("sdpType", "offer"))
+                        rtc.setLocalDescription(offer, {
+                            signaling.send("offer", JSONObject().put("sdp", offer.description).put("sdpType", "offer"))
+                        }) { error ->
+                            _state.value = _state.value.copy(status = CallStatus.FAILED, lastError = error)
+                        }
                     }) { _state.value = _state.value.copy(status = CallStatus.FAILED, lastError = it) }
                 }
                 "invite" -> {
