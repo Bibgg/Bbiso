@@ -48,6 +48,8 @@ export class CallRoom extends DurableObject {
     const activeInvite = await this.ctx.storage.get("activeInvite");
     if (activeInvite && activeInvite.expiresAt > Date.now() && activeInvite.userId !== userId) {
       server.send(JSON.stringify({ ...activeInvite.payload, type: "invite" }));
+      const pendingOffer = await this.ctx.storage.get("pendingOffer");
+      if (pendingOffer && pendingOffer.expiresAt > Date.now()) server.send(JSON.stringify(pendingOffer.payload));
     }
     this.broadcast({ type: "participant-joined", userId }, server);
     return new Response(null, { status: 101, webSocket: client });
@@ -66,11 +68,18 @@ export class CallRoom extends DurableObject {
       this.broadcast(payload, sender);
       return;
     }
+    if (message.type === "offer") {
+      const payload = { type: "offer", sdp: String(message.sdp || ""), sdpType: "offer", userId: attachment.userId };
+      this.ctx.storage.put("pendingOffer", { payload, expiresAt: Date.now() + 60_000 });
+      this.broadcast(payload, sender);
+      return;
+    }
     if (message.type === "end" || message.type === "reject") {
       this.broadcast({ ...message, userId: attachment.userId });
       if (message.type === "end") {
         this.broadcast({ type: "room-ended", userId: attachment.userId });
         this.ctx.storage.delete("activeInvite");
+        this.ctx.storage.delete("pendingOffer");
         for (const ws of this.ctx.getWebSockets()) { try { ws.close(1000, "call-ended"); } catch {} }
       }
       return;
