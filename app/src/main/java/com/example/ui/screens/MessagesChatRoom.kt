@@ -742,7 +742,8 @@ private fun exportChatPhoto(context: Context, source: Uri, rotation: Int, filter
             Canvas(target).drawBitmap(bitmap!!, 0f, 0f, Paint(Paint.ANTI_ALIAS_FLAG).apply { colorFilter = ColorMatrixColorFilter(cm) })
             filtered = target
         }
-        val file = File(context.cacheDir, "chat_edit_${System.currentTimeMillis()}.jpg")
+        val editDir = File(context.cacheDir, "camera").apply { mkdirs() }
+        val file = File(editDir, "chat_edit_${System.currentTimeMillis()}.jpg")
         FileOutputStream(file).use { if (!output.compress(Bitmap.CompressFormat.JPEG, 92, it)) return null }
         FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file).toString()
     } catch (e: Exception) {
