@@ -295,10 +295,11 @@ internal fun ChatRoomScreen(
                                     val photo = pendingPhotoUri
                                     val caption = input.trim()
                                     if (photo != null) {
-                                        messages.add(DummyChatMessage(id = "photo${System.currentTimeMillis()}", isPhoto = true, photoUri = photo, isMine = true, time = "Now"))
+                                        messages.add(DummyChatMessage(id = "photo${System.currentTimeMillis()}", isPhoto = true, photoUri = photo, caption = caption.ifBlank { null }, isMine = true, time = "Now"))
                                         pendingPhotoUri = null
+                                    } else if (caption.isNotBlank()) {
+                                        messages.add(DummyChatMessage(id = "t${System.currentTimeMillis()}", text = caption, isMine = true, time = "Now"))
                                     }
-                                    if (caption.isNotBlank()) messages.add(DummyChatMessage(id = "t${System.currentTimeMillis()}", text = caption, isMine = true, time = "Now"))
                                     input = ""
                                 } else isRecording = !isRecording
                             },
@@ -362,6 +363,7 @@ internal data class DummyChatMessage(
     val text: String? = null,
     val isPhoto: Boolean = false,
     val photoUri: String? = null,
+    val caption: String? = null,
     val isFile: Boolean = false,
     val fileName: String? = null,
     val fileSize: String? = null,
@@ -581,6 +583,10 @@ internal fun ChatMessageBubble(
                         }
                         Spacer(Modifier.width(8.dp))
                         Text("7d auto-delete", color = if (msg.isMine) Color.White.copy(alpha = 0.75f) else TextMuted, fontSize = 11.sp)
+                    }
+                    msg.caption?.takeIf { it.isNotBlank() }?.let {
+                        Spacer(Modifier.height(6.dp))
+                        Text(it, color = Color.White, fontSize = 14.sp, lineHeight = 18.sp)
                     }
                 }
                 msg.isFile -> {
