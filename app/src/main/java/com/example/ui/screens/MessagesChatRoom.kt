@@ -220,7 +220,7 @@ internal fun ChatRoomScreen(
                     "audio" -> { isRecording = true; showFb("Voice note — demo UI") }
                     "location" -> locationPermission.launch(android.Manifest.permission.ACCESS_FINE_LOCATION)
                     "contacts" -> {
-                        try { contactPicker.launch(Unit) } catch (e: Exception) {
+                        try { contactPicker.launch(null) } catch (e: Exception) {
                             messages.add(DummyChatMessage(id = "ct${System.currentTimeMillis()}", text = "👤 Contact shared (demo)", isMine = true, time = "Now"))
                             showFb("Contacts picker unavailable — demo item added")
                         }
