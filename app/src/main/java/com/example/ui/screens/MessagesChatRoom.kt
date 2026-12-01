@@ -1,5 +1,12 @@
 package com.example.ui.screens
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -55,6 +62,7 @@ import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import java.io.File
+import java.io.FileOutputStream
 import kotlinx.coroutines.launch
 
 private val FeedbackBg = Color(0xF2201630)
@@ -108,6 +116,7 @@ internal fun ChatRoomScreen(
     var isRecording by remember { mutableStateOf(false) }
     var fullscreenPhotoUri by remember { mutableStateOf<String?>(null) }
     var pendingPhotoUri by remember { mutableStateOf<String?>(null) }
+    var showPhotoEditor by remember { mutableStateOf(false) }
     val theme = themeFor(chat.name)
     val messages = remember { mutableStateListOf<DummyChatMessage>() }
     LaunchedEffect(Unit) {
@@ -233,7 +242,8 @@ internal fun ChatRoomScreen(
                         Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
                             Text("Photo ready to send", color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                            Text("You can edit it or remove it", color = TextMuted, fontSize = 11.sp)
+                            Text("Edit photo", color = theme.nameColor, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                                modifier = Modifier.clickable { showPhotoEditor = true }.padding(top = 5.dp))
                         }
                         IconButton(onClick = { pendingPhotoUri = null }) { Icon(Icons.Default.Close, "Remove photo", tint = Color.White) }
                     }
@@ -334,6 +344,14 @@ internal fun ChatRoomScreen(
                 photoUri = uriStr,
                 onDismiss = { fullscreenPhotoUri = null },
                 onSave = { showFb(if (saveImageToGallery(context, uriStr)) "Saved to Phone ✓" else "Could not save photo") }
+            )
+        }
+        if (showPhotoEditor && pendingPhotoUri != null) {
+            PhotoEditOverlay(
+                photoUri = pendingPhotoUri!!,
+                onDismiss = { showPhotoEditor = false },
+                onApply = { resultUri -> pendingPhotoUri = resultUri; showPhotoEditor = false; showFb("Photo edit applied") },
+                onError = { showFb("Could not edit photo") }
             )
         }
     }
@@ -605,6 +623,101 @@ internal fun ChatMessageBubble(
 }
 
 @Composable
+
+@Composable
+private fun PhotoEditOverlay(
+    photoUri: String,
+    onDismiss: () -> Unit,
+    onApply: (String) -> Unit,
+    onError: () -> Unit
+) {
+    var rotation by remember(photoUri) { mutableIntStateOf(0) }
+    var squareCrop by remember(photoUri) { mutableStateOf(false) }
+    var filter by remember(photoUri) { mutableIntStateOf(0) }
+    var zoom by remember(photoUri) { mutableFloatStateOf(1f) }
+    var pan by remember(photoUri) { mutableStateOf(Offset.Zero) }
+    Box(Modifier.fillMaxSize().background(Color(0xFF08080D)).statusBarsPadding().navigationBarsPadding()) {
+        AsyncImage(
+            model = Uri.parse(photoUri), contentDescription = "Photo editor preview",
+            modifier = Modifier.fillMaxSize().padding(16.dp)
+                .pointerInput(photoUri) {
+                    detectTransformGestures { _, delta, factor, _ ->
+                        zoom = (zoom * factor).coerceIn(1f, 4f)
+                        pan = if (zoom == 1f) Offset.Zero else pan + delta
+                    }
+                }
+                .graphicsLayer(scaleX = zoom, scaleY = zoom, translationX = pan.x, translationY = pan.y, rotationZ = rotation.toFloat()),
+            contentScale = ContentScale.Fit
+        )
+        Row(Modifier.align(Alignment.TopStart).fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Cancel", color = Color.White, modifier = Modifier.clickable(onClick = onDismiss).padding(12.dp))
+            Text("Photo Studio", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            Text("Apply", color = Color(0xFFE9D5FF), fontWeight = FontWeight.Bold,
+                modifier = Modifier.clip(RoundedCornerShape(22.dp)).background(Color(0xFF54227B)).clickable {
+                    val saved = exportChatPhoto(LocalContext.current, Uri.parse(photoUri), rotation, filter, squareCrop)
+                    if (saved != null) onApply(saved) else onError()
+                }.padding(horizontal = 18.dp, vertical = 10.dp))
+        }
+        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color(0xEE171720)).padding(14.dp)) {
+            Text("Pinch to zoom · drag to position", color = Color(0xFFBFC0CC), fontSize = 12.sp)
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                Text("↻ Rotate", color = Color.White, modifier = Modifier.clickable { rotation = (rotation + 90) % 360 }.padding(10.dp))
+                Text(if (squareCrop) "□ Square ✓" else "□ Square crop", color = Color.White, modifier = Modifier.clickable { squareCrop = !squareCrop }.padding(10.dp))
+                Text(when(filter) { 0 -> "Original"; 1 -> "B&W"; else -> "Warm" }, color = Color.White,
+                    modifier = Modifier.clickable { filter = (filter + 1) % 3 }.padding(10.dp))
+                Text("Reset", color = Color(0xFFD8B4FE), modifier = Modifier.clickable { rotation = 0; squareCrop = false; filter = 0; zoom = 1f; pan = Offset.Zero }.padding(10.dp))
+            }
+        }
+    }
+}
+
+private fun exportChatPhoto(context: Context, source: Uri, rotation: Int, filter: Int, squareCrop: Boolean): String? {
+    var bitmap: Bitmap? = null
+    var filtered: Bitmap? = null
+    return try {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        source.scheme?.let { scheme ->
+            if (scheme == "content" || scheme == "file") {
+                // Decode bounds first, then sample large photos to keep editing memory-safe on low-RAM phones.
+            }
+        }
+        val resolver = source // URI is resolved by the content resolver supplied from the caller below.
+        context.contentResolver.openInputStream(resolver)?.use { BitmapFactory.decodeStream(it, null, bounds) } ?: return null
+        var sample = 1
+        while (bounds.outWidth / sample > 2048 || bounds.outHeight / sample > 2048) sample *= 2
+        val opts = BitmapFactory.Options().apply { inSampleSize = sample; inPreferredConfig = Bitmap.Config.ARGB_8888 }
+        bitmap = context.contentResolver.openInputStream(source)?.use { BitmapFactory.decodeStream(it, null, opts) } ?: return null
+        if (rotation % 360 != 0) {
+            val rotated = Bitmap.createBitmap(bitmap!!, 0, 0, bitmap!!.width, bitmap!!.height, Matrix().apply { postRotate(rotation.toFloat()) }, true)
+            if (rotated !== bitmap) bitmap!!.recycle()
+            bitmap = rotated
+        }
+        if (squareCrop) {
+            val edge = minOf(bitmap!!.width, bitmap!!.height)
+            val cropped = Bitmap.createBitmap(bitmap!!, (bitmap!!.width-edge)/2, (bitmap!!.height-edge)/2, edge, edge)
+            if (cropped !== bitmap) bitmap!!.recycle()
+            bitmap = cropped
+        }
+        val output = if (filter == 0) bitmap!! else Bitmap.createBitmap(bitmap!!.width, bitmap!!.height, Bitmap.Config.ARGB_8888).also { target ->
+            val cm = if (filter == 1) ColorMatrix().apply { setSaturation(0f) } else ColorMatrix(floatArrayOf(
+                1.08f,0f,0f,0f,12f, 0f,1.02f,0f,0f,4f, 0f,0f,0.92f,0f,0f, 0f,0f,0f,1f,0f
+            ))
+            Canvas(target).drawBitmap(bitmap!!, 0f, 0f, Paint(Paint.ANTI_ALIAS_FLAG).apply { colorFilter = ColorMatrixColorFilter(cm) })
+            filtered = target
+        }
+        val file = File(context.cacheDir, "chat_edit_${System.currentTimeMillis()}.jpg")
+        FileOutputStream(file).use { if (!output.compress(Bitmap.CompressFormat.JPEG, 92, it)) return null }
+        FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file).toString()
+    } catch (e: Exception) {
+        e.printStackTrace()
+        null
+    } finally {
+        filtered?.recycle()
+        bitmap?.recycle()
+    }
+}
+
 internal fun FullScreenPhotoPreview(
     photoUri: String,
     onDismiss: () -> Unit,
