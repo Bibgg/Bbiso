@@ -44,7 +44,7 @@ class WebRtcClient(
             .createPeerConnectionFactory()
     }
 
-    fun createPeer(iceServers: List<PeerConnection.IceServer>) {
+    fun createPeer(iceServers: List<PeerConnection.IceServer>, enableVideo: Boolean = true) {
         closePeer()
         val config = PeerConnection.RTCConfiguration(iceServers).apply {
             sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
@@ -71,7 +71,7 @@ class WebRtcClient(
         audioTrack = factory.createAudioTrack("bbiso-audio", audioSource).also {
             peer?.addTrack(it, listOf("bbiso-stream"))
         }
-        startCamera()
+        if (enableVideo) startCamera()
     }
 
     private fun startCamera() {
