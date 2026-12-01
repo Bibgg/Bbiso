@@ -13,12 +13,38 @@ export class CallRoom extends DurableObject {
       return Response.json({ error: "WebSocket upgrade required" }, { status: 426 });
     }
     const userId = request.headers.get("x-bbiso-user-id") || "";
-    if (!userId) return Response.json({ error: "Authentication required" }, { status: 401 });
+    const chatId = request.headers.get("x-bbiso-chat-id") || "";
+    const rawParticipants = request.headers.get("x-bbiso-participant-ids") || "[]";
+    const callKind = request.headers.get("x-bbiso-call-kind") || "voice";
+    let participantIds;
+    try { participantIds = JSON.parse(rawParticipants); } catch { participantIds = null; }
+    if (!userId || !chatId || !Array.isArray(participantIds) ||
+        !participantIds.includes(userId) || participantIds.length < 2 ||
+        !["voice", "video", "group"].includes(callKind)) {
+      return Response.json({ error: "Authenticated chat participant required" }, { status: 403 });
+    }
+
+    // Replace an old socket for the same account instead of creating duplicate call participants.
+    for (const existing of this.ctx.getWebSockets()) {
+      const attached = existing.deserializeAttachment() || {};
+      if (attached.userId === userId) {
+        try { existing.close(4001, "replaced-by-new-session"); } catch {}
+      }
+    }
+    const connectedUsers = new Set(this.ctx.getWebSockets().map(ws => {
+      const attached = ws.deserializeAttachment() || {};
+      return attached.userId;
+    }).filter(Boolean));
+    connectedUsers.add(userId);
+    if ([...connectedUsers].some(id => !participantIds.includes(id))) {
+      return Response.json({ error: "Call room participant mismatch" }, { status: 403 });
+    }
+
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);
     this.ctx.acceptWebSocket(server);
-    server.serializeAttachment({ userId, joinedAt: Date.now() });
-    server.send(JSON.stringify({ type: "connected", userId }));
+    server.serializeAttachment({ userId, chatId, participantIds, callKind, joinedAt: Date.now() });
+    server.send(JSON.stringify({ type: "connected", userId, chatId }));
     const activeInvite = await this.ctx.storage.get("activeInvite");
     if (activeInvite && activeInvite.expiresAt > Date.now() && activeInvite.userId !== userId) {
       server.send(JSON.stringify({ ...activeInvite.payload, type: "invite" }));
@@ -35,7 +61,7 @@ export class CallRoom extends DurableObject {
     if (JSON.stringify(message).length > 16000) return;
     const attachment = sender.deserializeAttachment() || {};
     if (message.type === "invite") {
-      const payload = { type: "invite", kind: ["voice", "video", "group"].includes(message.kind) ? message.kind : "voice", userId: attachment.userId };
+      const payload = { type: "invite", kind: attachment.callKind || "voice", userId: attachment.userId, chatId: attachment.chatId };
       this.ctx.storage.put("activeInvite", { payload, userId: attachment.userId, expiresAt: Date.now() + 60_000 });
       this.broadcast(payload, sender);
       return;
