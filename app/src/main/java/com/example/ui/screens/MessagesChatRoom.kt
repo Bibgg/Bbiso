@@ -631,6 +631,7 @@ private fun PhotoEditOverlay(
     onApply: (String) -> Unit,
     onError: () -> Unit
 ) {
+    val context = LocalContext.current
     var rotation by remember(photoUri) { mutableIntStateOf(0) }
     var squareCrop by remember(photoUri) { mutableStateOf(false) }
     var filter by remember(photoUri) { mutableIntStateOf(0) }
@@ -654,7 +655,7 @@ private fun PhotoEditOverlay(
             Text("Photo Studio", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
             Text("Apply", color = Color(0xFFE9D5FF), fontWeight = FontWeight.Bold,
                 modifier = Modifier.clip(RoundedCornerShape(22.dp)).background(Color(0xFF54227B)).clickable {
-                    val saved = exportChatPhoto(LocalContext.current, Uri.parse(photoUri), rotation, filter, squareCrop)
+                    val saved = exportChatPhoto(context, Uri.parse(photoUri), rotation, filter, squareCrop)
                     if (saved != null) onApply(saved) else onError()
                 }.padding(horizontal = 18.dp, vertical = 10.dp))
         }
