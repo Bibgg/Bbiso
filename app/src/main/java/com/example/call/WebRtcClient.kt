@@ -33,6 +33,8 @@ class WebRtcClient(
     private var videoTrack: VideoTrack? = null
     private var capturer: CameraVideoCapturer? = null
     private var textureHelper: SurfaceTextureHelper? = null
+    private var remoteDescriptionSet = false
+    private val pendingIceCandidates = mutableListOf<IceCandidate>()
 
     init {
         PeerConnectionFactory.initialize(
@@ -99,15 +101,30 @@ class WebRtcClient(
             ?: onError("Peer connection is not ready")
     }
 
-    fun setLocalDescription(sdp: SessionDescription, onError: (String) -> Unit) {
-        peer?.setLocalDescription(sdpObserver({}, onError), sdp) ?: onError("Peer connection is not ready")
+    fun setLocalDescription(sdp: SessionDescription, onError: (String) -> Unit) =
+        setLocalDescription(sdp, {}, onError)
+
+    fun setLocalDescription(sdp: SessionDescription, onSuccess: () -> Unit, onError: (String) -> Unit) {
+        peer?.setLocalDescription(descriptionObserver(onSuccess, onError), sdp)
+            ?: onError("Peer connection is not ready")
     }
 
-    fun setRemoteDescription(sdp: SessionDescription, onError: (String) -> Unit) {
-        peer?.setRemoteDescription(sdpObserver({}, onError), sdp) ?: onError("Peer connection is not ready")
+    fun setRemoteDescription(sdp: SessionDescription, onError: (String) -> Unit) =
+        setRemoteDescription(sdp, {}, onError)
+
+    fun setRemoteDescription(sdp: SessionDescription, onSuccess: () -> Unit, onError: (String) -> Unit) {
+        peer?.setRemoteDescription(descriptionObserver({
+            remoteDescriptionSet = true
+            pendingIceCandidates.toList().forEach { peer?.addIceCandidate(it) }
+            pendingIceCandidates.clear()
+            onSuccess()
+        }, onError), sdp) ?: onError("Peer connection is not ready")
     }
 
-    fun addIceCandidate(candidate: IceCandidate) { peer?.addIceCandidate(candidate) }
+    fun addIceCandidate(candidate: IceCandidate) {
+        if (!remoteDescriptionSet) pendingIceCandidates.add(candidate)
+        else peer?.addIceCandidate(candidate)
+    }
     fun setMicrophoneEnabled(enabled: Boolean) { audioTrack?.setEnabled(enabled) }
     fun setCameraEnabled(enabled: Boolean) { videoTrack?.setEnabled(enabled) }
     fun switchCamera() { capturer?.switchCamera(null) }
@@ -120,7 +137,17 @@ class WebRtcClient(
             override fun onSetFailure(error: String) = onError(error)
         }
 
+    private fun descriptionObserver(onSuccess: () -> Unit, onError: (String) -> Unit) =
+        object : SdpObserver {
+            override fun onCreateSuccess(description: SessionDescription) = Unit
+            override fun onSetSuccess() = onSuccess()
+            override fun onCreateFailure(error: String) = onError(error)
+            override fun onSetFailure(error: String) = onError(error)
+        }
+
     fun closePeer() {
+        remoteDescriptionSet = false
+        pendingIceCandidates.clear()
         try { capturer?.stopCapture() } catch (_: Exception) { }
         capturer?.dispose(); capturer = null
         textureHelper?.dispose(); textureHelper = null
