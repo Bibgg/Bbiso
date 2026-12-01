@@ -59,6 +59,7 @@ fun OmniTopBar(
     onOpenAuth: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
     onSignOut: () -> Unit = {},
+    onOpenMessages: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var showUserMenu by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
@@ -131,7 +132,10 @@ fun OmniTopBar(
                     }
                 }
 
-                IconButton(onClick = {}) {
+                IconButton(
+                    onClick = onOpenMessages,
+                    modifier = Modifier.testTag("top_bar_messages_btn")
+                ) {
                     Icon(
                         imageVector = Icons.Default.Send,
                         contentDescription = "Direct Messages",
