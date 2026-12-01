@@ -10,6 +10,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -32,11 +33,14 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -47,6 +51,7 @@ import com.example.ui.theme.OledBlack
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -74,7 +79,7 @@ enum class BgAnimType { RAINBOW_FLOW, AURORA_WAVE, SOFT_PULSE }
 enum class BgPalette { AURORA, RAINBOW, SUNSET, MINT }
 private fun paletteColors(p: BgPalette): List<Color> = when (p) {
     BgPalette.AURORA -> listOf(Color(0xFFA855F7), Color(0xFF22D3EE), Color(0xFF3B82F6), Color(0xFFF472B6))
-    BgPalette.RAINBOW -> listOf(Color(0xFFA855F7), Color(0xFF22D3EE), Color(0xFF34D399), Color(0xFFFBBF24), Color(0xFFF472B6), Color(0xFFA855F7))
+    BgPalette.RAINBOW -> listOf(Color(0xFFF472B6), Color(0xFFFBBF24), Color(0xFF22D3EE), Color(0xFF3B82F6), Color(0xFFA855F7), Color(0xFF34D399))
     BgPalette.SUNSET -> listOf(Color(0xFFF43F5E), Color(0xFFFB7185), Color(0xFFF59E0B), Color(0xFFF472B6))
     BgPalette.MINT -> listOf(Color(0xFF10B981), Color(0xFF34D399), Color(0xFF22D3EE), Color(0xFF6EE7B7))
 }
@@ -132,57 +137,82 @@ fun MessagesScreen(onClose: () -> Unit, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun GlowOrb(color: Color, size: Dp, offsetX: Dp, offsetY: Dp, alpha: Float) {
-    Box(Modifier.offset(x = offsetX, y = offsetY).size(size).background(
-        Brush.radialGradient(colors = listOf(color.copy(alpha = alpha), color.copy(alpha = alpha * 0.35f), Color.Transparent))
-    ))
-}
-
-@Composable
 private fun AnimatedMessagesBackground(animType: BgAnimType, palette: BgPalette, modifier: Modifier = Modifier) {
-    val infinite = rememberInfiniteTransition(label = "msgBg")
-    val t by infinite.animateFloat(0f, 1f, infiniteRepeatable(tween(16000, easing = LinearEasing), RepeatMode.Restart), "phase")
-    val wave by infinite.animateFloat(0f, 1f, infiniteRepeatable(tween(11000, easing = LinearEasing), RepeatMode.Reverse), "wave")
-    val pulse by infinite.animateFloat(0.4f, 0.85f, infiniteRepeatable(tween(4500, easing = LinearEasing), RepeatMode.Reverse), "pulse")
+    val infinite = rememberInfiniteTransition(label = "flowBg")
+    val flow by infinite.animateFloat(0f, (2f * PI).toFloat(), infiniteRepeatable(tween(12000, easing = LinearEasing), RepeatMode.Restart), "flow")
+    val drift by infinite.animateFloat(0f, 1f, infiniteRepeatable(tween(9000, easing = LinearEasing), RepeatMode.Reverse), "drift")
+    val glow by infinite.animateFloat(0.45f, 0.95f, infiniteRepeatable(tween(3500, easing = LinearEasing), RepeatMode.Reverse), "glow")
     val colors = paletteColors(palette)
-    val cfg = LocalConfiguration.current
-    val w = cfg.screenWidthDp.toFloat()
-    val h = cfg.screenHeightDp.toFloat()
     Box(modifier.fillMaxSize().background(PitchBlack)) {
-        when (animType) {
-            BgAnimType.RAINBOW_FLOW -> {
-                val cA = colors[(t * colors.size).toInt() % colors.size]
-                val cB = colors[((t * colors.size).toInt() + 2) % colors.size]
-                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(cA.copy(alpha = 0.22f), PitchBlack, cB.copy(alpha = 0.18f)))))
-                val n = colors.size
-                for (i in 0 until minOf(5, n)) {
-                    val phase = (t + i / 5f) % 1f
-                    val angle = phase * Math.PI * 2
-                    val x = (w * 0.15f + (i * w * 0.18f) + cos(angle).toFloat() * w * 0.12f).dp
-                    val y = (h * 0.2f + sin(angle + i).toFloat() * h * 0.22f + phase * h * 0.15f).dp
-                    val size = (140 + i * 28).dp
-                    val a = (0.38f + 0.12f * sin(phase * Math.PI * 2).toFloat()).coerceIn(0.25f, 0.55f)
-                    Box(Modifier.offset(x = x - size / 2, y = y - size / 2)) { GlowOrb(colors[i % n], size, 0.dp, 0.dp, a) }
+        Canvas(Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            when (animType) {
+                BgAnimType.RAINBOW_FLOW -> {
+                    val bands = minOf(6, colors.size)
+                    for (i in 0 until bands) {
+                        val c = colors[i % colors.size]
+                        val baseY = h * (0.12f + i * 0.14f) + sin(flow + i * 0.9f) * h * 0.06f + (drift - 0.5f) * h * 0.08f
+                        val amp = h * (0.04f + (i % 3) * 0.015f)
+                        val path = Path()
+                        val steps = 48
+                        for (s in 0..steps) {
+                            val x = w * s / steps.toFloat()
+                            val y = baseY + sin(flow * 1.2f + s * 0.28f + i) * amp + cos(flow * 0.7f + s * 0.15f) * amp * 0.4f
+                            if (s == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                        }
+                        val a = (0.35f + glow * 0.4f) * (0.85f - i * 0.06f)
+                        drawPath(path, c.copy(alpha = a.coerceIn(0.2f, 0.85f)), style = Stroke(width = 10f + i * 3f, cap = StrokeCap.Round))
+                        drawPath(path, brush = Brush.verticalGradient(listOf(c.copy(alpha = a * 0.25f), Color.Transparent)), style = Stroke(width = 36f + i * 6f, cap = StrokeCap.Round))
+                    }
+                    drawRect(brush = Brush.verticalGradient(listOf(colors[0].copy(alpha = glow * 0.12f), Color.Transparent, colors[1 % colors.size].copy(alpha = glow * 0.1f))))
                 }
-            }
-            BgAnimType.AURORA_WAVE -> {
-                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
-                    0f to colors[0].copy(alpha = 0.2f + wave * 0.12f),
-                    0.45f to PitchBlack,
-                    1f to colors[1 % colors.size].copy(alpha = 0.18f + (1f - wave) * 0.1f)
-                )))
-                Box(Modifier.offset((wave * w * 0.55f - 40f).dp, ((1f - wave) * h * 0.4f).dp)) { GlowOrb(colors[0], 280.dp, 0.dp, 0.dp, 0.42f) }
-                Box(Modifier.offset(((1f - wave) * w * 0.5f).dp, (wave * h * 0.45f + h * 0.25f).dp)) { GlowOrb(colors[1 % colors.size], 240.dp, 0.dp, 0.dp, 0.38f) }
-                Box(Modifier.offset((w * 0.3f).dp, (h * 0.55f + sin(wave * Math.PI).toFloat() * h * 0.1f).dp)) { GlowOrb(colors[2 % colors.size], 200.dp, 0.dp, 0.dp, 0.32f) }
-            }
-            BgAnimType.SOFT_PULSE -> {
-                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(
-                    colors[0].copy(alpha = pulse * 0.28f), PitchBlack, colors[1 % colors.size].copy(alpha = pulse * 0.22f)
-                ))))
-                val mainSize = (180 + pulse * 120).dp
-                Box(Modifier.align(Alignment.Center).offset(y = ((pulse - 0.6f) * 40).dp)) { GlowOrb(colors[0], mainSize, (-mainSize / 2), (-mainSize / 2), pulse * 0.5f) }
-                Box(Modifier.align(Alignment.TopEnd).padding(top = 80.dp, end = 24.dp)) { GlowOrb(colors[1 % colors.size], 160.dp, 0.dp, 0.dp, pulse * 0.35f) }
-                Box(Modifier.align(Alignment.BottomStart).padding(bottom = 100.dp, start = 16.dp)) { GlowOrb(colors[2 % colors.size], 140.dp, 0.dp, 0.dp, pulse * 0.3f) }
+                BgAnimType.AURORA_WAVE -> {
+                    val layers = minOf(4, colors.size)
+                    for (i in 0 until layers) {
+                        val c = colors[i % colors.size]
+                        val baseY = h * (0.2f + i * 0.18f) + sin(flow * 0.8f + i) * h * 0.1f + (drift - 0.5f) * h * 0.12f
+                        val amp = h * (0.08f + i * 0.02f)
+                        val path = Path()
+                        val steps = 40
+                        path.moveTo(-20f, baseY)
+                        for (s in 0..steps) {
+                            val x = w * s / steps.toFloat()
+                            val y = baseY + sin(flow * 0.9f + s * 0.2f + i * 1.3f) * amp + cos(flow * 0.5f + s * 0.12f) * amp * 0.5f
+                            path.lineTo(x, y)
+                        }
+                        path.lineTo(w + 20f, h); path.lineTo(-20f, h); path.close()
+                        val a = (0.18f + glow * 0.28f) * (1f - i * 0.12f)
+                        drawPath(path, brush = Brush.verticalGradient(listOf(c.copy(alpha = a), c.copy(alpha = a * 0.35f), Color.Transparent)))
+                    }
+                    for (i in 0 until 3) {
+                        val cx = w * (0.2f + i * 0.3f) + cos(flow + i) * w * 0.08f
+                        val cy = h * (0.3f + drift * 0.2f + i * 0.1f) + sin(flow * 0.7f + i) * h * 0.08f
+                        val r = w * (0.18f + glow * 0.08f)
+                        drawCircle(brush = Brush.radialGradient(listOf(colors[i % colors.size].copy(alpha = 0.22f + glow * 0.18f), Color.Transparent), center = Offset(cx, cy), radius = r), radius = r, center = Offset(cx, cy))
+                    }
+                }
+                BgAnimType.SOFT_PULSE -> {
+                    val streams = minOf(5, colors.size)
+                    for (i in 0 until streams) {
+                        val c = colors[i % colors.size]
+                        val xCenter = w * (0.12f + i * 0.18f)
+                        val path = Path()
+                        val steps = 36
+                        val yShift = (drift - 0.5f) * h * 0.25f + sin(flow + i) * h * 0.05f
+                        for (s in 0..steps) {
+                            val t = s / steps.toFloat()
+                            val x = xCenter + sin(flow * 1.1f + t * 4f + i) * w * 0.06f
+                            val y = h * t + yShift
+                            if (s == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                        }
+                        val a = 0.25f + glow * 0.5f
+                        drawPath(path, c.copy(alpha = a * 0.7f), style = Stroke(width = 8f + glow * 10f, cap = StrokeCap.Round))
+                        drawPath(path, c.copy(alpha = a * 0.25f), style = Stroke(width = 28f + glow * 16f, cap = StrokeCap.Round))
+                    }
+                    val cx = w * 0.5f; val cy = h * (0.45f + (drift - 0.5f) * 0.15f); val r = w * (0.35f + glow * 0.15f)
+                    drawCircle(brush = Brush.radialGradient(listOf(colors[0].copy(alpha = glow * 0.28f), Color.Transparent), center = Offset(cx, cy), radius = r), radius = r, center = Offset(cx, cy))
+                }
             }
         }
     }
@@ -256,7 +286,7 @@ private fun MessagesInbox(
                 Text("Messages", color = TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 IconButton(onClick = onOpenBgPicker) { Icon(Icons.Default.Palette, "Background style", tint = AccentPurple) }
             }
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(RoundedCornerShape(24.dp)).background(CardCharcoal.copy(alpha = 0.92f))
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(RoundedCornerShape(24.dp)).background(CardCharcoal.copy(alpha = 0.94f))
                 .border(1.dp, Color(0x55A855F7), RoundedCornerShape(24.dp)).padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.Search, null, tint = TextMuted, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(10.dp))
@@ -300,7 +330,7 @@ private fun MessagesInbox(
 @Composable
 private fun TabPill(label: String, selected: Boolean, onClick: () -> Unit) {
     Box(Modifier.clip(RoundedCornerShape(20.dp))
-        .background(if (selected) Brush.horizontalGradient(listOf(AccentPurple, AccentPurpleAlt)) else Brush.horizontalGradient(listOf(CardCharcoal.copy(alpha = 0.92f), CardCharcoal.copy(alpha = 0.92f))))
+        .background(if (selected) Brush.horizontalGradient(listOf(AccentPurple, AccentPurpleAlt)) else Brush.horizontalGradient(listOf(CardCharcoal.copy(alpha = 0.94f), CardCharcoal.copy(alpha = 0.94f))))
         .border(1.dp, if (selected) AccentPurple else DarkBorder, RoundedCornerShape(20.dp))
         .clickable(onClick = onClick).padding(horizontal = 18.dp, vertical = 8.dp)) {
         Text(label, color = if (selected) OledBlack else TextSecondary, fontSize = 13.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
@@ -309,7 +339,7 @@ private fun TabPill(label: String, selected: Boolean, onClick: () -> Unit) {
 
 @Composable
 private fun PrivacyBanner(modifier: Modifier = Modifier) {
-    Column(modifier.clip(RoundedCornerShape(14.dp)).background(CardCharcoal.copy(alpha = 0.94f))
+    Column(modifier.clip(RoundedCornerShape(14.dp)).background(CardCharcoal.copy(alpha = 0.95f))
         .border(1.dp, AccentPurple.copy(alpha = 0.5f), RoundedCornerShape(14.dp)).padding(14.dp)) {
         Text("7-day auto-delete", color = AccentPurple, fontSize = 13.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(4.dp))
@@ -321,7 +351,7 @@ private fun PrivacyBanner(modifier: Modifier = Modifier) {
 private fun ChatListItem(chat: DummyChat, onClick: () -> Unit) {
     val theme = themeFor(chat.name)
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).clip(RoundedCornerShape(14.dp))
-        .background(CardCharcoal.copy(alpha = 0.9f)).border(1.dp, theme.nameColor.copy(alpha = 0.4f), RoundedCornerShape(14.dp))
+        .background(CardCharcoal.copy(alpha = 0.92f)).border(1.dp, theme.nameColor.copy(alpha = 0.4f), RoundedCornerShape(14.dp))
         .clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         ColorfulAvatar(chat.name, 52.dp, chat.isOnline)
         Spacer(Modifier.width(12.dp))
@@ -347,7 +377,7 @@ private fun ChatListItem(chat: DummyChat, onClick: () -> Unit) {
 private fun CallListItem(call: DummyCall, onClick: () -> Unit) {
     val theme = themeFor(call.name)
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).clip(RoundedCornerShape(14.dp))
-        .background(CardCharcoal.copy(alpha = 0.9f)).border(1.dp, theme.nameColor.copy(alpha = 0.4f), RoundedCornerShape(14.dp))
+        .background(CardCharcoal.copy(alpha = 0.92f)).border(1.dp, theme.nameColor.copy(alpha = 0.4f), RoundedCornerShape(14.dp))
         .clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         ColorfulAvatar(call.name, 48.dp)
         Spacer(Modifier.width(12.dp))
@@ -381,7 +411,7 @@ private fun ChatRoomScreen(chat: DummyChat, animType: BgAnimType, palette: BgPal
     Box(Modifier.fillMaxSize()) {
         AnimatedMessagesBackground(animType, palette)
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-            Row(Modifier.fillMaxWidth().background(CardCharcoal.copy(alpha = 0.92f)).border(1.dp, theme.nameColor.copy(alpha = 0.3f)).padding(horizontal = 4.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().background(CardCharcoal.copy(alpha = 0.94f)).border(1.dp, theme.nameColor.copy(alpha = 0.3f)).padding(horizontal = 4.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = TextPrimary) }
                 ColorfulAvatar(chat.name, 40.dp)
                 Spacer(Modifier.width(10.dp))
@@ -397,11 +427,11 @@ private fun ChatRoomScreen(chat: DummyChat, animType: BgAnimType, palette: BgPal
                 items(sampleMessages, key = { it.id }) { msg -> MessageBubble(msg, theme); Spacer(Modifier.height(8.dp)) }
             }
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(40.dp).clip(CircleShape).background(CardCharcoal.copy(alpha = 0.95f)).border(1.dp, theme.nameColor.copy(alpha = 0.4f), CircleShape).clickable { }, contentAlignment = Alignment.Center) {
+                Box(Modifier.size(40.dp).clip(CircleShape).background(CardCharcoal.copy(alpha = 0.96f)).border(1.dp, theme.nameColor.copy(alpha = 0.4f), CircleShape).clickable { }, contentAlignment = Alignment.Center) {
                     Icon(Icons.Default.PhotoCamera, "Photo", tint = theme.nameColor, modifier = Modifier.size(20.dp))
                 }
                 Spacer(Modifier.width(8.dp))
-                Row(Modifier.weight(1f).clip(RoundedCornerShape(24.dp)).background(CardCharcoal.copy(alpha = 0.95f)).border(1.dp, theme.nameColor.copy(alpha = 0.35f), RoundedCornerShape(24.dp)).padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.weight(1f).clip(RoundedCornerShape(24.dp)).background(CardCharcoal.copy(alpha = 0.96f)).border(1.dp, theme.nameColor.copy(alpha = 0.35f), RoundedCornerShape(24.dp)).padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     BasicTextField(value = input, onValueChange = { input = it }, singleLine = true, textStyle = TextStyle(color = TextPrimary, fontSize = 14.sp),
                         cursorBrush = SolidColor(theme.nameColor), modifier = Modifier.weight(1f),
                         decorationBox = { inner -> if (input.isEmpty()) Text("Message…", color = TextMuted, fontSize = 14.sp); inner() })
@@ -418,7 +448,7 @@ private fun ChatRoomScreen(chat: DummyChat, animType: BgAnimType, palette: BgPal
 @Composable
 private fun MessageBubble(msg: DummyMessage, peerTheme: UserColorTheme) {
     val align = if (msg.isMine) Alignment.CenterEnd else Alignment.CenterStart
-    val bg = if (msg.isMine) AccentPurple.copy(alpha = 0.4f) else CardCharcoal.copy(alpha = 0.92f)
+    val bg = if (msg.isMine) AccentPurple.copy(alpha = 0.42f) else CardCharcoal.copy(alpha = 0.94f)
     val border = if (msg.isMine) AccentPurple.copy(alpha = 0.6f) else peerTheme.nameColor.copy(alpha = 0.45f)
     Box(Modifier.fillMaxWidth(), contentAlignment = align) {
         Column(Modifier.widthIn(max = 280.dp).clip(RoundedCornerShape(16.dp)).background(bg).border(1.dp, border, RoundedCornerShape(16.dp)).padding(10.dp)) {
@@ -441,7 +471,7 @@ private fun ActiveCallScreen(peer: DummyChat, isVideo: Boolean, animType: BgAnim
     val accent = if (isVideo) Color(0xFFF472B6) else Color(0xFF22D3EE)
     Box(Modifier.fillMaxSize()) {
         AnimatedMessagesBackground(animType, palette)
-        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.2f)))
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.18f)))
         Column(Modifier.align(Alignment.Center).statusBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
             ColorfulAvatar(peer.name, 120.dp)
             Spacer(Modifier.height(16.dp))
@@ -467,7 +497,7 @@ private fun ActiveCallScreen(peer: DummyChat, isVideo: Boolean, animType: BgAnim
 @Composable
 private fun CallControlButton(icon: ImageVector, label: String, accent: Color, onClick: () -> Unit) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(52.dp).clip(CircleShape).background(CardCharcoal.copy(alpha = 0.95f)).border(1.dp, accent.copy(alpha = 0.55f), CircleShape).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(52.dp).clip(CircleShape).background(CardCharcoal.copy(alpha = 0.96f)).border(1.dp, accent.copy(alpha = 0.55f), CircleShape).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
             Icon(icon, label, tint = accent, modifier = Modifier.size(22.dp))
         }
         Spacer(Modifier.height(6.dp))
