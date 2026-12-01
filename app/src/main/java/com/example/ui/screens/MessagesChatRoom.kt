@@ -120,6 +120,7 @@ internal fun createCameraImageUri(context: Context): Uri {
 @Composable
 internal fun ChatRoomScreen(
     chat: DummyChat,
+    messages: androidx.compose.runtime.snapshots.SnapshotStateList<DummyChatMessage>,
     animType: BgAnimType,
     palette: BgPalette,
     onBack: () -> Unit,
@@ -127,17 +128,13 @@ internal fun ChatRoomScreen(
     onVideoCall: () -> Unit,
     onOpenBgPicker: () -> Unit
 ) {
-    var input by remember { mutableStateOf("") }
-    var showAttach by remember { mutableStateOf(false) }
-    var isRecording by remember { mutableStateOf(false) }
-    var fullscreenPhotoUri by remember { mutableStateOf<String?>(null) }
-    var pendingPhotoUri by remember { mutableStateOf<String?>(null) }
-    var showPhotoEditor by remember { mutableStateOf(false) }
+    var input by rememberSaveable(chat.id) { mutableStateOf("") }
+    var showAttach by rememberSaveable(chat.id) { mutableStateOf(false) }
+    var isRecording by rememberSaveable(chat.id) { mutableStateOf(false) }
+    var fullscreenPhotoUri by rememberSaveable(chat.id) { mutableStateOf<String?>(null) }
+    var pendingPhotoUri by rememberSaveable(chat.id) { mutableStateOf<String?>(null) }
+    var showPhotoEditor by rememberSaveable(chat.id) { mutableStateOf(false) }
     val theme = themeFor(chat.name)
-    val messages = remember { mutableStateListOf<DummyChatMessage>() }
-    LaunchedEffect(Unit) {
-        if (messages.isEmpty()) sampleMessages.forEach { messages.add(it.toChatMsg()) }
-    }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
@@ -161,7 +158,7 @@ internal fun ChatRoomScreen(
             showFb("File attached: $name")
         }
     }
-    var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
+    var pendingCameraUri by rememberSaveable(chat.id) { mutableStateOf<Uri?>(null) }
     val takePictureLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { success ->
         val uri = pendingCameraUri
         pendingCameraUri = null
