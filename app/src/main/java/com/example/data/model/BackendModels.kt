@@ -79,6 +79,7 @@ data class OmniPostDocument(
             "FORUM" -> PostFormat.FORUM
             else -> PostFormat.SNAP
         }
+        val subCommunity = if (parsedFormat == PostFormat.FORUM) SubCommunities.fromTags(tags) else null
 
         return FeedPost(
             id = postId,
@@ -90,13 +91,14 @@ data class OmniPostDocument(
                 isVerified = true
             ),
             format = parsedFormat,
+            community = subCommunity?.copy(iconUrl = authorAvatarUrl),
             title = title.ifBlank { null },
             body = caption,
             mediaUrls = if (mediaUrl.isNotBlank()) listOf(mediaUrl) else emptyList(),
             isVideo = mediaType.equals("video", ignoreCase = true) || parsedFormat == PostFormat.TUBE,
             thumbnailUrl = thumbnailUrl,
             videoDuration = durationSeconds?.takeIf { it > 0.0 }?.let { "${it.toInt()}s" },
-            tags = tags,
+            tags = if (subCommunity != null) tags - subCommunity.slug else tags,
             likeCount = likesCount.toInt(),
             commentCount = commentsCount.toInt(),
             repostCount = sharesCount.toInt(),
