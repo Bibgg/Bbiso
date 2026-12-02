@@ -341,12 +341,13 @@ app.post("/api/calls/token", requireAuth, async (req, res, next) => {
       return res.status(403).json({ error: "This chat is not eligible for calling" });
     }
 
-    const roomId = createCallRoomId(String(chat._id));
+    const chatId = String(chat._id).toLowerCase();
+    const roomId = createCallRoomId(chatId);
     const token = jwt.sign({
       sub: userId,
       scope: "call:signal",
       roomId,
-      chatId: roomId,
+      chatId,
       participantIds,
       kind: parsed.data.kind
     }, runtimeEnv.JWT_SECRET, {
@@ -358,7 +359,7 @@ app.post("/api/calls/token", requireAuth, async (req, res, next) => {
       token,
       userId,
       roomId,
-      chatId: roomId,
+      chatId,
       participantIds,
       kind: parsed.data.kind,
       expiresInSeconds: 600
