@@ -383,8 +383,8 @@ app.get("/api/users/search", requireAuth, async (req, res, next) => {
     const limit = Math.max(1, Math.min(30, Number(req.query.limit) || 20));
     const handleFilter = req.query.exact === "true" ? { handle: q } : { handle: new RegExp("^" + q) };
     const users = await User.find(handleFilter)
-      .select("name email handle avatarUrl bio privateAccount").limit(limit).lean();
-    return res.json({ items: users.map(u => ({ id: u._id.toString(), uid: u.firebaseUid || "", name: u.name, email: u.email, username: u.handle, avatarUrl: u.avatarUrl, bio: u.bio, privateAccount: u.privateAccount })) });
+      .select("name email handle avatarUrl bio privateAccount firebaseUid").limit(limit).lean();
+    return res.json({ items: users.filter(u => String(u._id) !== String(req.user._id)).map(u => ({ id: u._id.toString(), uid: u.firebaseUid || u._id.toString(), name: u.name, email: u.email, username: u.handle, avatarUrl: u.avatarUrl, bio: u.bio, privateAccount: u.privateAccount })) });
   } catch (e) { next(e); }
 });
 app.get("/api/users/me", requireAuth, (req, res) => res.json({ user: {
