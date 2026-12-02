@@ -5,7 +5,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CallEnd
@@ -53,12 +52,15 @@ internal fun CallScreen(
     val context = LocalContext.current
     val repository = remember(context) { OmniBackendRepository(context) }
     var controller by remember(context, chatId) { mutableStateOf<CallController?>(null) }
+    var callInitialized by remember(chatId, peerUserId) { mutableStateOf(false) }
 
     LaunchedEffect(context, chatId) {
         withContext(Dispatchers.Default) {
             WebRtcClient.getOrCreateFactory(context)
         }
-        controller = CallController(context, CallSignalingClient())
+        if (controller == null) {
+            controller = CallController(context, CallSignalingClient())
+        }
     }
 
     val activeController = controller
@@ -90,10 +92,12 @@ internal fun CallScreen(
             }
             return@LaunchedEffect
         }
+        if (callInitialized) return@LaunchedEffect
         if (chatId.isBlank() || peerUserId.isBlank()) {
             ctrl.fail("This conversation has no verified recipient identity")
             return@LaunchedEffect
         }
+        callInitialized = true
         val kind = if (isVideo) "video" else "voice"
         repository.createCallCredentials(chatId, kind)
             .onSuccess { credentials ->
@@ -117,7 +121,10 @@ internal fun CallScreen(
                     )
                 }
             }
-            .onFailure { ctrl.fail(it.message ?: "Could not authenticate this call") }
+            .onFailure {
+                callInitialized = false
+                ctrl.fail(it.message ?: "Could not authenticate this call")
+            }
     }
 
     LaunchedEffect(state.status) {

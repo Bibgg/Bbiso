@@ -22,6 +22,7 @@ class CallController(
     private var pendingOffer: String? = null
     private var peerCreated = false
     private var signalingConnected = false
+    private var localDescriptionReady = false
     private val outgoingIceQueue = mutableListOf<JSONObject>()
     private var audioFocusRequest: AudioFocusRequest? = null
     val state: StateFlow<CallUiState> = _state.asStateFlow()
@@ -107,6 +108,7 @@ class CallController(
         pendingOffer = null
         peerCreated = false
         signalingConnected = false
+        localDescriptionReady = false
         outgoingIceQueue.clear()
         acquireCallAudioFocus()
         _state.value = CallUiState(
@@ -125,6 +127,7 @@ class CallController(
         pendingOffer = null
         peerCreated = false
         signalingConnected = false
+        localDescriptionReady = false
         outgoingIceQueue.clear()
         acquireCallAudioFocus()
         _state.value = CallUiState(
@@ -161,7 +164,9 @@ class CallController(
         rtc.setRemoteDescription(offer, {
             rtc.createAnswer({ answer ->
                 rtc.setLocalDescription(answer, {
+                    localDescriptionReady = true
                     signaling.send("answer", JSONObject().put("sdp", answer.description))
+                    flushIceQueue()
                 }) { error ->
                     _state.value = _state.value.copy(status = CallStatus.FAILED, lastError = error)
                 }
@@ -211,7 +216,7 @@ class CallController(
             .put("sdpMid", candidate.sdpMid)
             .put("sdpMLineIndex", candidate.sdpMLineIndex)
             .put("candidate", candidate.sdp)
-        if (signalingConnected) {
+        if (signalingConnected && localDescriptionReady) {
             signaling.send("ice", payload)
         } else {
             synchronized(outgoingIceQueue) {
@@ -221,6 +226,7 @@ class CallController(
     }
 
     private fun flushIceQueue() {
+        if (!signalingConnected || !localDescriptionReady) return
         synchronized(outgoingIceQueue) {
             outgoingIceQueue.forEach { signaling.send("ice", it) }
             outgoingIceQueue.clear()
@@ -232,12 +238,13 @@ class CallController(
             when (event.optString("type")) {
                 "connected" -> {
                     signalingConnected = true
-                    flushIceQueue()
                     if (_state.value.status == CallStatus.OUTGOING) {
                         signaling.send("invite", JSONObject().put("kind", _state.value.kind.name.lowercase()))
                         rtc.createOffer({ offer ->
                             rtc.setLocalDescription(offer, {
+                                localDescriptionReady = true
                                 signaling.send("offer", JSONObject().put("sdp", offer.description).put("sdpType", "offer"))
+                                flushIceQueue()
                             }) { error ->
                                 _state.value = _state.value.copy(status = CallStatus.FAILED, lastError = error)
                             }
@@ -302,6 +309,7 @@ class CallController(
         pendingOffer = null
         peerCreated = false
         signalingConnected = false
+        localDescriptionReady = false
         outgoingIceQueue.clear()
         signaling.close()
         rtc.closePeer()
@@ -311,6 +319,7 @@ class CallController(
 
     fun dispose() {
         signalingConnected = false
+        localDescriptionReady = false
         outgoingIceQueue.clear()
         signaling.close()
         rtc.close()
