@@ -1,6 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { app, configureEnv, createCallRoomId } = require("../src/backend-app.cjs");
+const { createUploadTicket } = require("../src/backend-cloudinary-upload.cjs");
 
 test("Cloudflare Express port includes all existing Bbiso API route groups", () => {
   const paths = app._router.stack
@@ -59,4 +60,24 @@ test("Cloudflare bindings are mapped to the existing Express environment contrac
   assert.equal(config.JWT_SECRET, "test-secret-with-at-least-32-characters");
   assert.equal(config.FIREBASE_PROJECT_ID, "bbiso-99158");
   assert.equal(config.CLOUDINARY_CLOUD_NAME, "rgsshthg");
+});
+
+test("chat image uploads receive a user-scoped Cloudinary signature ticket", () => {
+  const ticket = createUploadTicket({
+    uid: "firebase-user-123",
+    mediaType: "image",
+    purpose: "chat",
+    env: {
+      CLOUDINARY_CLOUD_NAME: "bbiso-test",
+      CLOUDINARY_API_KEY: "test-key",
+      CLOUDINARY_API_SECRET: "test-secret"
+    },
+    now: () => 1_800_000_000_000,
+    uuid: () => "chat-photo-id"
+  });
+  assert.equal(ticket.folder, "bbiso/users/firebase-user-123/chat");
+  assert.equal(ticket.publicId, "chat-photo-id");
+  assert.equal(ticket.resourceType, "image");
+  assert.equal(ticket.maxBytes, 10 * 1024 * 1024);
+  assert.match(ticket.signature, /^[a-f0-9]{40}$/);
 });
