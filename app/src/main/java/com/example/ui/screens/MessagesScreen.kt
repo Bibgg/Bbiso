@@ -358,7 +358,7 @@ private fun MessagesInbox(
     activeTab: MessagesTab, onTabChange: (MessagesTab) -> Unit, searchQuery: String, onSearchChange: (String) -> Unit,
     onClose: () -> Unit, onOpenChat: (ChatUiModel) -> Unit, onStartCall: (ChatUiModel, Boolean) -> Unit,
     animType: BgAnimType, palette: BgPalette, onOpenBgPicker: () -> Unit,
-    chats: List<ChatUiModel>
+    chats: List<ChatUiModel>, onStartNewChat: () -> Unit
 ) {
     Box(Modifier.fillMaxSize()) {
         AnimatedMessagesBackground(animType, palette)
@@ -391,7 +391,20 @@ private fun MessagesInbox(
                     MessagesTab.CHATS -> {
                         val filtered = chats.filter { searchQuery.isBlank() || it.name.contains(searchQuery, true) || it.lastMessage.contains(searchQuery, true) }
                         LazyColumn(contentPadding = PaddingValues(bottom = 24.dp), modifier = Modifier.fillMaxSize()) {
-                            items(filtered, key = { it.id }) { ChatListItem(it) { onOpenChat(it) } }
+                            if (filtered.isEmpty()) {
+                                item {
+                                    Column(Modifier.fillMaxWidth().padding(horizontal = 28.dp, vertical = 56.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Icon(Icons.Default.ChatBubbleOutline, null, tint = AccentPurple, modifier = Modifier.size(42.dp))
+                                        Spacer(Modifier.height(12.dp))
+                                        Text(if (chats.isEmpty()) "No chats yet" else "No matching chats", color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                                        Spacer(Modifier.height(6.dp))
+                                        Text(if (chats.isEmpty()) "Start a real conversation. Search for the other person's username and send your first message." else "Try another chat name or message.", color = TextSecondary, fontSize = 13.sp)
+                                        Spacer(Modifier.height(16.dp))
+                                        Text("＋  Find people", color = OledBlack, fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.clip(RoundedCornerShape(20.dp)).background(AccentPurple).clickable { onStartNewChat() }.padding(horizontal = 18.dp, vertical = 10.dp))
+                                    }
+                                }
+                            } else items(filtered, key = { it.id }) { ChatListItem(it) { onOpenChat(it) } }
                         }
                     }
                     MessagesTab.CALLS -> {
