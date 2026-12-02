@@ -27,6 +27,29 @@ class CallController(
         }
     }
 
+    private fun buildIceServers(extraServers: List<PeerConnection.IceServer> = emptyList()): List<PeerConnection.IceServer> {
+        val servers = mutableListOf(
+            PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer()
+        )
+        val turnUrl = runCatching {
+            com.example.BuildConfig::class.java.getField("WEBRTC_TURN_URL").get(null) as? String
+        }.getOrNull().orEmpty().trim()
+        if (turnUrl.isNotBlank()) {
+            val turnUser = runCatching {
+                com.example.BuildConfig::class.java.getField("WEBRTC_TURN_USERNAME").get(null) as? String
+            }.getOrNull().orEmpty()
+            val turnPass = runCatching {
+                com.example.BuildConfig::class.java.getField("WEBRTC_TURN_CREDENTIAL").get(null) as? String
+            }.getOrNull().orEmpty()
+            val builder = PeerConnection.IceServer.builder(turnUrl)
+            if (turnUser.isNotBlank()) builder.setUsername(turnUser)
+            if (turnPass.isNotBlank()) builder.setPassword(turnPass)
+            servers.add(builder.createIceServer())
+        }
+        servers.addAll(extraServers)
+        return servers
+    }
+
     fun startOutgoing(
         roomId: String,
         kind: CallKind,
@@ -48,7 +71,7 @@ class CallController(
                 CallParticipant(peerUserId, peerName)
             )
         )
-        rtc.createPeer(listOf(PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer()), enableVideo = kind != CallKind.VOICE)
+        rtc.createPeer(buildIceServers(), enableVideo = kind != CallKind.VOICE)
         peerCreated = true
         signaling.connect(roomId, token, listener)
     }
@@ -72,11 +95,9 @@ class CallController(
         signaling.connect(roomId, token, listener)
     }
 
-    fun acceptIncoming(iceServers: List<PeerConnection.IceServer> = listOf(
-        PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer()
-    )) {
+    fun acceptIncoming(iceServers: List<PeerConnection.IceServer> = emptyList()) {
         if (!peerCreated) {
-            rtc.createPeer(iceServers, enableVideo = _state.value.kind != CallKind.VOICE)
+            rtc.createPeer(buildIceServers(iceServers), enableVideo = _state.value.kind != CallKind.VOICE)
             peerCreated = true
         }
         _state.value = _state.value.copy(status = CallStatus.CONNECTING)
@@ -89,7 +110,7 @@ class CallController(
 
     private fun answerOffer(sdpText: String) {
         if (!peerCreated) {
-            rtc.createPeer(listOf(PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer()), enableVideo = _state.value.kind != CallKind.VOICE)
+            rtc.createPeer(buildIceServers(), enableVideo = _state.value.kind != CallKind.VOICE)
             peerCreated = true
         }
         val offer = SessionDescription(SessionDescription.Type.OFFER, sdpText)
