@@ -24,8 +24,29 @@ class WebRtcClient(
     private val onIceCandidate: (IceCandidate) -> Unit,
     private val onConnectionState: (PeerConnection.PeerConnectionState) -> Unit
 ) {
-    private val egl = EglBase.create()
-    private val factory: PeerConnectionFactory
+    companion object {
+        @Volatile
+        private var sharedFactory: PeerConnectionFactory? = null
+        private val sharedEgl: EglBase by lazy { EglBase.create() }
+
+        fun getOrCreateFactory(context: Context): PeerConnectionFactory {
+            return sharedFactory ?: synchronized(this) {
+                sharedFactory ?: run {
+                    PeerConnectionFactory.initialize(
+                        PeerConnectionFactory.InitializationOptions.builder(context.applicationContext)
+                            .createInitializationOptions()
+                    )
+                    PeerConnectionFactory.builder()
+                        .setVideoEncoderFactory(DefaultVideoEncoderFactory(sharedEgl.eglBaseContext, true, true))
+                        .setVideoDecoderFactory(DefaultVideoDecoderFactory(sharedEgl.eglBaseContext))
+                        .createPeerConnectionFactory()
+                        .also { sharedFactory = it }
+                }
+            }
+        }
+    }
+
+    private val factory: PeerConnectionFactory = getOrCreateFactory(context)
     private var peer: PeerConnection? = null
     private var audioSource: AudioSource? = null
     private var audioTrack: AudioTrack? = null
@@ -35,16 +56,6 @@ class WebRtcClient(
     private var textureHelper: SurfaceTextureHelper? = null
     private var remoteDescriptionSet = false
     private val pendingIceCandidates = mutableListOf<IceCandidate>()
-
-    init {
-        PeerConnectionFactory.initialize(
-            PeerConnectionFactory.InitializationOptions.builder(context.applicationContext).createInitializationOptions()
-        )
-        factory = PeerConnectionFactory.builder()
-            .setVideoEncoderFactory(DefaultVideoEncoderFactory(egl.eglBaseContext, true, true))
-            .setVideoDecoderFactory(DefaultVideoDecoderFactory(egl.eglBaseContext))
-            .createPeerConnectionFactory()
-    }
 
     fun createPeer(iceServers: List<PeerConnection.IceServer>, enableVideo: Boolean = true) {
         closePeer()
@@ -69,7 +80,13 @@ class WebRtcClient(
             override fun onTrack(transceiver: org.webrtc.RtpTransceiver) = Unit
         }) ?: error("Unable to create WebRTC peer connection")
 
-        audioSource = factory.createAudioSource(MediaConstraints())
+        val audioConstraints = MediaConstraints().apply {
+            mandatory.add(MediaConstraints.KeyValuePair("googEchoCancellation", "true"))
+            mandatory.add(MediaConstraints.KeyValuePair("googAutoGainControl", "true"))
+            mandatory.add(MediaConstraints.KeyValuePair("googNoiseSuppression", "true"))
+            mandatory.add(MediaConstraints.KeyValuePair("googHighpassFilter", "true"))
+        }
+        audioSource = factory.createAudioSource(audioConstraints)
         audioTrack = factory.createAudioTrack("bbiso-audio", audioSource).also {
             peer?.addTrack(it, listOf("bbiso-stream"))
         }
@@ -82,7 +99,7 @@ class WebRtcClient(
             ?: enumerator.deviceNames.firstOrNull() ?: return
         val videoCapturer = enumerator.createCapturer(cameraName, null) as? CameraVideoCapturer ?: return
         capturer = videoCapturer
-        textureHelper = SurfaceTextureHelper.create("BbisoCameraCapture", egl.eglBaseContext)
+        textureHelper = SurfaceTextureHelper.create("BbisoCameraCapture", sharedEgl.eglBaseContext)
         videoSource = factory.createVideoSource(videoCapturer.isScreencast)
         videoCapturer.initialize(textureHelper, context.applicationContext, videoSource!!.capturerObserver)
         videoCapturer.startCapture(1280, 720, 24)
@@ -160,7 +177,5 @@ class WebRtcClient(
 
     fun close() {
         closePeer()
-        factory.dispose()
-        egl.release()
     }
 }

@@ -50,6 +50,10 @@ export class CallRoom extends DurableObject {
       server.send(JSON.stringify({ ...activeInvite.payload, type: "invite" }));
       const pendingOffer = await this.ctx.storage.get("pendingOffer");
       if (pendingOffer && pendingOffer.expiresAt > Date.now()) server.send(JSON.stringify(pendingOffer.payload));
+      const pendingIce = (await this.ctx.storage.get("pendingIce")) || [];
+      for (const ice of pendingIce) {
+        if (ice.expiresAt > Date.now() && ice.userId !== userId) server.send(JSON.stringify(ice.payload));
+      }
     }
     this.broadcast({ type: "participant-joined", userId }, server);
     return new Response(null, { status: 101, webSocket: client });
@@ -65,6 +69,7 @@ export class CallRoom extends DurableObject {
     if (message.type === "invite") {
       const payload = { type: "invite", kind: attachment.callKind || "voice", userId: attachment.userId, chatId: attachment.chatId };
       await this.ctx.storage.put("activeInvite", { payload, userId: attachment.userId, expiresAt: Date.now() + 60_000 });
+      await this.ctx.storage.delete("pendingIce");
       this.broadcast(payload, sender);
       return;
     }
@@ -74,21 +79,38 @@ export class CallRoom extends DurableObject {
       this.broadcast(payload, sender);
       return;
     }
+    if (message.type === "ice") {
+      const payload = { ...message, userId: attachment.userId };
+      const existingIce = (await this.ctx.storage.get("pendingIce")) || [];
+      existingIce.push({ payload, userId: attachment.userId, expiresAt: Date.now() + 60_000 });
+      await this.ctx.storage.put("pendingIce", existingIce.slice(-30));
+      this.broadcast(payload, sender);
+      return;
+    }
+    if (message.type === "accept") {
+      this.broadcast({ ...message, userId: attachment.userId, acceptedAt: Date.now() });
+      return;
+    }
     if (message.type === "end" || message.type === "reject") {
       this.broadcast({ ...message, userId: attachment.userId });
       if (message.type === "reject") {
         await this.ctx.storage.delete("activeInvite");
         await this.ctx.storage.delete("pendingOffer");
+        await this.ctx.storage.delete("pendingIce");
       }
       if (message.type === "end") {
         this.broadcast({ type: "room-ended", userId: attachment.userId });
         this.ctx.storage.delete("activeInvite");
         this.ctx.storage.delete("pendingOffer");
+        this.ctx.storage.delete("pendingIce");
         for (const ws of this.ctx.getWebSockets()) { try { ws.close(1000, "call-ended"); } catch {} }
       }
       return;
     }
-    if (message.type === "answer") await this.ctx.storage.delete("pendingOffer");
+    if (message.type === "answer") {
+      await this.ctx.storage.delete("pendingOffer");
+      await this.ctx.storage.delete("pendingIce");
+    }
     this.broadcast({ ...message, userId: attachment.userId }, sender);
   }
 

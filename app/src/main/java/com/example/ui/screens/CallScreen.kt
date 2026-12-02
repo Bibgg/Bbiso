@@ -34,8 +34,11 @@ import com.example.call.CallController
 import com.example.call.CallKind
 import com.example.call.CallSignalingClient
 import com.example.call.CallStatus
+import com.example.call.WebRtcClient
 import com.example.data.firebase.OmniBackendRepository
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import java.util.concurrent.TimeUnit
 
 @Composable
@@ -49,8 +52,17 @@ internal fun CallScreen(
 ) {
     val context = LocalContext.current
     val repository = remember(context) { OmniBackendRepository(context) }
-    val controller = remember(context, chatId) { CallController(context, CallSignalingClient()) }
-    val state by controller.state.collectAsState()
+    var controller by remember(context, chatId) { mutableStateOf<CallController?>(null) }
+
+    LaunchedEffect(context, chatId) {
+        withContext(Dispatchers.Default) {
+            WebRtcClient.getOrCreateFactory(context)
+        }
+        controller = CallController(context, CallSignalingClient())
+    }
+
+    val activeController = controller
+    val state = activeController?.state?.collectAsState()?.value ?: com.example.call.CallUiState()
     var elapsedSeconds by remember { mutableIntStateOf(0) }
     var hasAudioPermission by remember {
         mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
@@ -64,11 +76,12 @@ internal fun CallScreen(
         hasCameraPermission = grants[Manifest.permission.CAMERA] == true ||
             ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
         if (!hasAudioPermission || (isVideo && !hasCameraPermission)) {
-            controller.fail("Microphone and camera permissions are required for this call")
+            activeController?.fail("Microphone and camera permissions are required for this call")
         }
     }
 
-    LaunchedEffect(chatId, peerUserId, isVideo, isIncoming, hasAudioPermission, hasCameraPermission) {
+    LaunchedEffect(activeController, chatId, peerUserId, isVideo, isIncoming, hasAudioPermission, hasCameraPermission) {
+        val ctrl = activeController ?: return@LaunchedEffect
         if (!hasAudioPermission || (isVideo && !hasCameraPermission)) {
             if (state.status == CallStatus.IDLE) {
                 val required = if (isVideo) arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)
@@ -78,14 +91,14 @@ internal fun CallScreen(
             return@LaunchedEffect
         }
         if (chatId.isBlank() || peerUserId.isBlank()) {
-            controller.fail("This conversation has no verified recipient identity")
+            ctrl.fail("This conversation has no verified recipient identity")
             return@LaunchedEffect
         }
         val kind = if (isVideo) "video" else "voice"
         repository.createCallCredentials(chatId, kind)
             .onSuccess { credentials ->
                 if (isIncoming) {
-                    controller.listenIncoming(
+                    ctrl.listenIncoming(
                         roomId = credentials.roomId,
                         token = credentials.token,
                         peerName = peerName,
@@ -94,7 +107,7 @@ internal fun CallScreen(
                         kind = if (isVideo) CallKind.VIDEO else CallKind.VOICE
                     )
                 } else {
-                    controller.startOutgoing(
+                    ctrl.startOutgoing(
                         roomId = credentials.roomId,
                         kind = if (isVideo) CallKind.VIDEO else CallKind.VOICE,
                         token = credentials.token,
@@ -104,7 +117,7 @@ internal fun CallScreen(
                     )
                 }
             }
-            .onFailure { controller.fail(it.message ?: "Could not authenticate this call") }
+            .onFailure { ctrl.fail(it.message ?: "Could not authenticate this call") }
     }
 
     LaunchedEffect(state.status) {
@@ -122,8 +135,8 @@ internal fun CallScreen(
         }
     }
 
-    DisposableEffect(controller) {
-        onDispose { controller.dispose() }
+    DisposableEffect(activeController) {
+        onDispose { activeController?.dispose() }
     }
 
     val statusText = when (state.status) {
@@ -162,24 +175,24 @@ internal fun CallScreen(
             if (state.status == CallStatus.INCOMING) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
                     CallControl(Icons.Default.CallEnd, "Reject", Color(0xFFEF4444)) {
-                        controller.rejectIncoming()
+                        activeController?.rejectIncoming()
                         onEnd()
                     }
                     CallControl(Icons.Default.Call, "Accept", Color(0xFF16A34A)) {
-                        controller.acceptIncoming()
+                        activeController?.acceptIncoming()
                     }
                 }
             } else {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
                     CallControl(if (state.micMuted) Icons.Default.MicOff else Icons.Default.Mic, if (state.micMuted) "Unmute" else "Mute", Color(0xFF292434)) {
-                        controller.setMuted(!state.micMuted)
+                        activeController?.setMuted(!state.micMuted)
                     }
                     CallControl(if (state.audioRoute == AudioRoute.SPEAKER) Icons.Default.VolumeUp else Icons.Default.Hearing,
                         if (state.audioRoute == AudioRoute.SPEAKER) "Speaker" else "Earpiece", Color(0xFF292434)) {
-                        controller.setAudioRoute(if (state.audioRoute == AudioRoute.SPEAKER) AudioRoute.EARPIECE else AudioRoute.SPEAKER)
+                        activeController?.setAudioRoute(if (state.audioRoute == AudioRoute.SPEAKER) AudioRoute.EARPIECE else AudioRoute.SPEAKER)
                     }
                     CallControl(Icons.Default.CallEnd, "End", Color(0xFFEF4444)) {
-                        controller.end()
+                        activeController?.end()
                         onEnd()
                     }
                 }
