@@ -274,7 +274,7 @@ class OmniBackendRepository(private val context: Context) {
 
     suspend fun searchChatUsers(query: String): Result<List<ChatSearchUser>> = try {
         val clean = query.trim().removePrefix("@")
-        if (clean.isBlank()) return Result.success(emptyList())
+        if (clean.isBlank()) Result.success(emptyList()) else {
         val encoded = java.net.URLEncoder.encode(clean, "UTF-8")
         val response = api.request("/api/users/search?q=$encoded&limit=20")
         val items = response.optJSONArray("items") ?: JSONArray()
@@ -291,6 +291,7 @@ class OmniBackendRepository(private val context: Context) {
                 )
             }
         })
+        }
     } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
 
     suspend fun createOrGetChat(userUid: String): Result<String> = try {
