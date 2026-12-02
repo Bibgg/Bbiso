@@ -26,11 +26,11 @@ function createUploadTicket({ uid, mediaType, purpose, env = process.env, now = 
   }
   if (!uid || typeof uid !== "string" || uid.length > 128) throw new Error("Invalid user identifier");
   if (!["video", "image"].includes(mediaType)) throw new Error("mediaType must be video or image");
-  if (!["post", "story", "avatar"].includes(purpose)) throw new Error("purpose must be post, story or avatar");
+  if (!["post", "story", "avatar", "chat"].includes(purpose)) throw new Error("purpose must be post, story, avatar or chat");
 
   const nowMs = now();
   const timestamp = Math.floor(nowMs / 1000);
-  const folder = `bbiso/users/${uid}/${purpose === "story" ? "stories" : purpose === "avatar" ? "avatars" : "posts"}`;
+  const folder = `bbiso/users/${uid}/${purpose === "story" ? "stories" : purpose === "avatar" ? "avatars" : purpose === "chat" ? "chat" : "posts"}`;
   const publicId = uuid();
   const allowedFormats = mediaType === "video" ? VIDEO_FORMATS : IMAGE_FORMATS;
   const resourceType = mediaType === "video" ? "video" : "image";
