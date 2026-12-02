@@ -3,7 +3,7 @@ name: Cloudflare Worker
 
 on:
   push:
-    branches: [main, feature/google-auth-only-mongodb-migration, feature/bbiso-kplayer-video-player]
+    branches: [main, feature/google-auth-only-mongodb-migration, feature/bbiso-kplayer-video-player, feature/bbiso-chat-discovery]
     paths: ["worker/**", ".github/workflows/worker.yml"]
   pull_request:
     branches: [main, feature/google-auth-only-mongodb-migration]
@@ -52,21 +52,21 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Skip when Cloudflare deployment credentials are missing
-        id: check
+      - name: Verify Cloudflare deployment credentials
         run: |
-          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
-            echo "::warning::Cloudflare deployment credentials are missing; skipping deploy."
-            echo "skip=true" >> "$GITHUB_OUTPUT"
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "::error::Missing GitHub Actions secret: CLOUDFLARE_API_TOKEN"
+            exit 1
+          fi
+          if [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::error::Missing GitHub Actions secret: CLOUDFLARE_ACCOUNT_ID"
+            exit 1
           fi
       - name: Install Worker dependencies
-        if: steps.check.outputs.skip != 'true'
         run: npm install --ignore-scripts
       - name: Patch iconv-lite for Workers runtime
-        if: steps.check.outputs.skip != 'true'
         run: node scripts/patch-iconv-lite.cjs
       - name: Verify required Worker secrets exist (names only)
-        if: steps.check.outputs.skip != 'true'
         run: |
           response="$(curl --retry 2 --retry-delay 2 -fsS \
             -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
@@ -79,5 +79,4 @@ jobs:
           done
           echo "All required secret names are present; values were not read."
       - name: Deploy
-        if: steps.check.outputs.skip != 'true'
         run: npx -y wrangler@4 deploy
