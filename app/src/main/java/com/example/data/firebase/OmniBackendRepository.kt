@@ -18,6 +18,7 @@ import java.util.Date
 import java.text.SimpleDateFormat
 import java.util.Locale
 
+data class ChatSearchUser(val id: String, val uid: String, val name: String, val handle: String, val avatarUrl: String)
 data class UserInteractionSets(val likedPostIds: Set<String>, val bookmarkedPostIds: Set<String>)
 
 data class UserRestoreData(
@@ -271,6 +272,36 @@ class OmniBackendRepository(private val context: Context) {
         }
     }
 
+    suspend fun searchChatUsers(query: String): Result<List<ChatSearchUser>> = try {
+        val clean = query.trim().removePrefix("@")
+        if (clean.isBlank()) return Result.success(emptyList())
+        val encoded = java.net.URLEncoder.encode(clean, "UTF-8")
+        val response = api.request("/api/users/search?q=$encoded&limit=20")
+        val items = response.optJSONArray("items") ?: JSONArray()
+        Result.success((0 until items.length()).mapNotNull { index ->
+            items.optJSONObject(index)?.let { user ->
+                val id = user.optString("id")
+                val uid = user.optString("uid").ifBlank { id }
+                if (id.isBlank() || uid.isBlank()) null else ChatSearchUser(
+                    id = id,
+                    uid = uid,
+                    name = user.optString("name").ifBlank { user.optString("username").ifBlank { "Bbiso user" } },
+                    handle = user.optString("username"),
+                    avatarUrl = user.optString("avatarUrl")
+                )
+            }
+        })
+    } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
+
+    suspend fun createOrGetChat(userUid: String): Result<String> = try {
+        require(userUid.isNotBlank()) { "This user does not have a valid account ID" }
+        val response = api.request("/api/chats", "POST", JSONObject().put("userUid", userUid))
+        val item = response.optJSONObject("item") ?: throw IllegalStateException("Chat server did not return a chat")
+        val chatId = item.optString("chatId").ifBlank { item.optString("id") }
+        if (!chatId.matches(Regex("^[a-fA-F0-9]{24}$"))) throw IllegalStateException("Chat server returned an invalid chat ID")
+        Result.success(chatId)
+    } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
+
     fun observeUserChats(isForeground: () -> Boolean = { processForeground }): Flow<List<OmniChatDocument>> = flow {
         while (true) {
             if (isForeground()) try {
@@ -296,7 +327,7 @@ class OmniBackendRepository(private val context: Context) {
                     }
                 })
             } catch (e: CancellationException) { throw e } catch (_: Exception) { /* keep last chats */ }
-            delay(25_000)
+            delay(5_000)
         }
     }
 
@@ -308,7 +339,7 @@ class OmniBackendRepository(private val context: Context) {
                     items.optJSONObject(i)?.let { OmniChatMessageDocument(it.optString("messageId"), chatId, it.optString("senderUid"), it.optString("text"), it.optString("mediaUrl"), date(it, "createdAt")) }
                 })
             } catch (e: CancellationException) { throw e } catch (_: Exception) { /* keep last messages */ }
-            delay(10_000)
+            delay(5_000)
         }
     }
 
