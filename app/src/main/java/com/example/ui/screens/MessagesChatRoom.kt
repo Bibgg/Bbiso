@@ -384,6 +384,7 @@ internal data class ChatMessageUiModel(
     val isFile: Boolean = false,
     val fileName: String? = null,
     val fileSize: String? = null,
+    val fileUri: String? = null,
     val isMine: Boolean,
     val time: String = ""
 )
@@ -649,71 +650,6 @@ internal fun ChatMessageBubble(
             msg.text?.let { Text(it, color = TextPrimary, fontSize = 14.sp) }
             Spacer(Modifier.height(3.dp))
             Text(msg.time, color = TextMuted, fontSize = 10.sp, modifier = Modifier.align(Alignment.End))
-        }
-    }
-}
-
-@Composable
-internal fun BgStylePicker(animType: BgAnimType, palette: BgPalette, onAnimChange: (BgAnimType) -> Unit, onPaletteChange: (BgPalette) -> Unit, onDismiss: () -> Unit) {
-    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.6f)).clickable(onClick = onDismiss), contentAlignment = Alignment.BottomCenter) {
-        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(12.dp).clip(RoundedCornerShape(24.dp))
-            .background(CardCharcoal).border(1.dp, AccentPurple.copy(alpha = 0.45f), RoundedCornerShape(24.dp))
-            .padding(18.dp).clickable(enabled = false) {}) {
-            Text("Chat background", color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(12.dp))
-            Text("Motion", color = TextSecondary, fontSize = 12.sp)
-            Spacer(Modifier.height(6.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(BgAnimType.RAINBOW_FLOW to "Flow", BgAnimType.AURORA_WAVE to "Wave", BgAnimType.SOFT_PULSE to "Pulse").forEach { (type, label) ->
-                    val selected = animType == type
-                    Text(label, color = if (selected) Color.Black else TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
-                            .background(if (selected) AccentPurple else PitchBlack.copy(alpha = 0.7f))
-                            .clickable { onAnimChange(type) }.padding(vertical = 9.dp))
-                }
-            }
-            Spacer(Modifier.height(12.dp))
-            Text("Colors", color = TextSecondary, fontSize = 12.sp)
-            Spacer(Modifier.height(6.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                BgPalette.entries.forEach { pal ->
-                    val selected = palette == pal
-                    Text(pal.name.lowercase().replaceFirstChar { it.uppercase() },
-                        color = if (selected) Color.Black else TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
-                            .background(if (selected) AccentPurple else PitchBlack.copy(alpha = 0.7f))
-                            .clickable { onPaletteChange(pal) }.padding(vertical = 9.dp))
-                }
-            }
-        }
-    }
-}
-
-@Composable
-internal fun AnimatedMessagesBackground(animType: BgAnimType, palette: BgPalette) {
-    val colors = paletteColors(palette)
-    Canvas(Modifier.fillMaxSize()) {
-        drawRect(PitchBlack)
-        val w = size.width
-        val h = size.height
-        val base = when (animType) {
-            BgAnimType.RAINBOW_FLOW -> 0.35f
-            BgAnimType.AURORA_WAVE -> 0.55f
-            BgAnimType.SOFT_PULSE -> 0.25f
-        }
-        colors.forEachIndexed { idx, col ->
-            val angle = base + idx * 1.4f
-            val cx = w * (0.25f + 0.5f * ((cos(angle.toDouble()).toFloat() + 1f) * 0.5f))
-            val cy = h * (0.2f + 0.6f * ((sin((angle * 0.8f).toDouble()).toFloat() + 1f) * 0.5f))
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(col.copy(alpha = 0.28f), Color.Transparent),
-                    center = Offset(cx, cy),
-                    radius = maxOf(w, h) * 0.55f
-                ),
-                radius = maxOf(w, h) * 0.55f,
-                center = Offset(cx, cy)
-            )
         }
     }
 }
