@@ -128,13 +128,15 @@ internal fun ChatRoomScreen(
     onAudioCall: () -> Unit,
     onVideoCall: () -> Unit,
     onOpenBgPicker: () -> Unit,
-    onSendText: suspend (String) -> Unit
+    onSendText: suspend (String) -> Unit,
+    onSendPhoto: suspend (String, String) -> Unit
 ) {
     var input by rememberSaveable(chat.id) { mutableStateOf("") }
     var showAttach by rememberSaveable(chat.id) { mutableStateOf(false) }
     var isRecording by rememberSaveable(chat.id) { mutableStateOf(false) }
     var fullscreenPhotoUri by rememberSaveable(chat.id) { mutableStateOf<String?>(null) }
     var pendingPhotoUri by rememberSaveable(chat.id) { mutableStateOf<String?>(null) }
+    var sendingPhoto by rememberSaveable(chat.id) { mutableStateOf(false) }
     var showPhotoEditor by rememberSaveable(chat.id) { mutableStateOf(false) }
     val theme = themeFor(chat.name)
     val context = LocalContext.current
@@ -314,12 +316,18 @@ internal fun ChatRoomScreen(
                         Modifier.size(40.dp).clip(CircleShape)
                             .background(if (canSend || isRecording) Brush.linearGradient(listOf(theme.avatarStart, theme.avatarEnd)) else Brush.linearGradient(listOf(CardCharcoal, CardCharcoal)))
                             .border(1.dp, theme.nameColor.copy(alpha = 0.4f), CircleShape)
-                            .clickable {
+                            .clickable(enabled = !sendingPhoto) {
                                 if (canSend) {
                                     val photo = pendingPhotoUri
                                     val caption = input.trim()
-                                    if (photo != null) {
-                                        showFb("Photo upload is not connected to the live chat API yet")
+                                    if (photo != null && !sendingPhoto) {
+                                        scope.launch {
+                                            sendingPhoto = true
+                                            runCatching { onSendPhoto(photo, caption) }
+                                                .onSuccess { pendingPhotoUri = null; input = ""; showFb("Photo sent") }
+                                                .onFailure { showFb(it.message ?: "Photo could not be sent") }
+                                            sendingPhoto = false
+                                        }
                                     } else if (caption.isNotBlank()) {
                                         scope.launch {
                                             runCatching { onSendText(caption) }
