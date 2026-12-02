@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { app, configureEnv } = require("../src/backend-app.cjs");
+const { app, configureEnv, createCallRoomId } = require("../src/backend-app.cjs");
 
 test("Cloudflare Express port includes all existing Bbiso API route groups", () => {
   const paths = app._router.stack
@@ -34,6 +34,15 @@ test("Cloudflare Express port includes all existing Bbiso API route groups", () 
   ]) {
     assert.ok(paths.includes(expected), "missing route " + expected);
   }
+});
+
+test("call room IDs are deterministic, namespaced, and valid for signaling", () => {
+  const chatId = "0123456789abcdef01234567";
+  const roomId = createCallRoomId(chatId);
+  assert.equal(roomId, "bbiso_0123456789abcdef01234567");
+  assert.match(roomId, /^[A-Za-z0-9_-]{8,80}$/);
+  assert.equal(createCallRoomId(chatId.toUpperCase()), roomId);
+  assert.throws(() => createCallRoomId("short"));
 });
 
 test("Cloudflare bindings are mapped to the existing Express environment contract", () => {
