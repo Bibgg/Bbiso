@@ -916,7 +916,7 @@ app.post("/api/media/upload-signature", firebaseAuth, cloudflareRateLimit(
   req => req.firebaseUser.uid,
   "Too many uploads. Please try again later."
 ), (req, res) => {
-  const schema = z.object({ mediaType: z.enum(["video", "image"]), purpose: z.enum(["post", "story", "avatar"]) }).strict();
+  const schema = z.object({ mediaType: z.enum(["video", "image"]), purpose: z.enum(["post", "story", "avatar", "chat"]) }).strict();
   const parsed = schema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Choose a valid media type and upload purpose" });
   try {
