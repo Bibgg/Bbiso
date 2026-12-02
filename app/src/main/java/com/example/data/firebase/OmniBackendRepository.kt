@@ -360,7 +360,10 @@ class OmniBackendRepository(private val context: Context) {
             participantIds = participants,
             kind = response.optString("kind")
         )
-        if (credentials.token.isBlank() || credentials.roomId != chatId ||
+        val expectedRoomId = "bbiso_${chatId.lowercase()}"
+        if (credentials.token.isBlank() ||
+            !credentials.roomId.matches(Regex("^[A-Za-z0-9_-]{8,80}$")) ||
+            credentials.roomId != expectedRoomId ||
             credentials.userId.isBlank() || credentials.participantIds.size < 2 ||
             credentials.userId !in credentials.participantIds) {
             throw IllegalStateException("Call server returned incomplete or mismatched participant credentials")
