@@ -105,6 +105,7 @@ enum class MessagesTab { CHATS, CALLS }
 fun MessagesScreen(onClose: () -> Unit, modifier: Modifier = Modifier) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val repository = remember(context) { com.example.data.firebase.OmniBackendRepository(context) }
+    val chatPhotoUploader = remember(context) { com.example.data.firebase.CloudinaryUploadRepository(context) }
     val chatDocuments by repository.observeUserChats().collectAsState(initial = emptyList())
     val realChats = remember(chatDocuments) {
         chatDocuments.mapNotNull { document ->
@@ -206,7 +207,11 @@ fun MessagesScreen(onClose: () -> Unit, modifier: Modifier = Modifier) {
                 saveableStateHolder.SaveableStateProvider("chat:${chat.id}") {
                     ChatRoomScreen(chat, messagesByChat.getOrPut(chat.id) { mutableStateListOf() }, animType, palette, { openChat = null },
                         { isVideoCall = false; isIncomingCall = false; inCallWith = chat }, { isVideoCall = true; isIncomingCall = false; inCallWith = chat }, { showBgPicker = true },
-                        onSendText = { text -> repository.sendMessage(chat.id, text).getOrThrow() })
+                        onSendText = { text -> repository.sendMessage(chat.id, text).getOrThrow() },
+                        onSendPhoto = { localUri, caption ->
+                            val uploaded = chatPhotoUploader.upload(android.net.Uri.parse(localUri), isVideo = false, purpose = "chat")
+                            repository.sendMessage(chat.id, caption, uploaded.secureUrl).getOrThrow()
+                        })
                 }
             }
             else -> MessagesInbox(activeTab, { activeTab = it }, searchQuery, { searchQuery = it }, onClose,
