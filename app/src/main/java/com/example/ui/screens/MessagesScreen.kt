@@ -130,6 +130,7 @@ fun MessagesScreen(onClose: () -> Unit, modifier: Modifier = Modifier) {
     var animType by remember { mutableStateOf(BgAnimType.RAINBOW_FLOW) }
     var palette by remember { mutableStateOf(BgPalette.AURORA) }
     var showBgPicker by remember { mutableStateOf(false) }
+    var showNewChat by remember { mutableStateOf(false) }
     val saveableStateHolder = rememberSaveableStateHolder()
     val messagesByChat = remember { mutableStateMapOf<String, SnapshotStateList<ChatMessageUiModel>>() }
     val mainScope = rememberCoroutineScope()
@@ -209,8 +210,13 @@ fun MessagesScreen(onClose: () -> Unit, modifier: Modifier = Modifier) {
                 }
             }
             else -> MessagesInbox(activeTab, { activeTab = it }, searchQuery, { searchQuery = it }, onClose,
-                { openChat = it }, { chat, video -> isVideoCall = video; inCallWith = chat }, animType, palette, { showBgPicker = true }, realChats)
+                { openChat = it }, { chat, video -> isVideoCall = video; inCallWith = chat }, animType, palette, { showBgPicker = true }, realChats, { showNewChat = true })
         }
+        if (showNewChat) NewChatOverlay(
+            repository = repository,
+            onClose = { showNewChat = false },
+            onOpenChat = { chat -> openChat = chat; showNewChat = false }
+        )
         if (showBgPicker) BgStylePicker(animType, palette, { animType = it }, { palette = it }) { showBgPicker = false }
     }
 }
@@ -360,6 +366,8 @@ private fun MessagesInbox(
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = TextPrimary) }
                 Text("Messages", color = TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Text("New chat", color = AccentPurple, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.clip(RoundedCornerShape(18.dp)).clickable { onStartNewChat() }.padding(horizontal = 10.dp, vertical = 8.dp))
                 IconButton(onClick = onOpenBgPicker) { Icon(Icons.Default.Palette, "Background style", tint = AccentPurple) }
             }
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(RoundedCornerShape(24.dp)).background(CardCharcoal.copy(alpha = 0.94f))
@@ -461,3 +469,72 @@ private fun ActiveCallScreen(peer: ChatUiModel, isVideo: Boolean, isIncoming: Bo
     )
 }
 
+
+
+@Composable
+private fun NewChatOverlay(
+    repository: com.example.data.firebase.OmniBackendRepository,
+    onClose: () -> Unit,
+    onOpenChat: (ChatUiModel) -> Unit
+) {
+    var query by remember { mutableStateOf("") }
+    var results by remember { mutableStateOf(emptyList<com.example.data.firebase.ChatSearchUser>()) }
+    var loading by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf("") }
+    var creatingId by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(query) {
+        val clean = query.trim()
+        if (clean.isBlank()) { results = emptyList(); error = ""; loading = false; return@LaunchedEffect }
+        delay(350)
+        loading = true
+        repository.searchChatUsers(clean).fold(
+            onSuccess = { results = it; error = if (it.isEmpty()) "No user found. Search by their exact or beginning username." else "" },
+            onFailure = { results = emptyList(); error = it.message ?: "Could not search users. Check internet and try again." }
+        )
+        loading = false
+    }
+    Box(Modifier.fillMaxSize().background(Color(0xF90B0B0F))) {
+        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = TextPrimary) }
+                Text("Start a chat", color = TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                IconButton(onClick = onClose) { Icon(Icons.Default.Close, "Close", tint = TextSecondary) }
+            }
+            Text("Search by username", color = TextSecondary, fontSize = 13.sp, modifier = Modifier.padding(start = 8.dp, bottom = 10.dp))
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(CardCharcoal).border(1.dp, AccentPurple.copy(alpha = 0.5f), RoundedCornerShape(24.dp)).padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.Search, null, tint = TextMuted, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(10.dp))
+                BasicTextField(value = query, onValueChange = { query = it; error = "" }, singleLine = true,
+                    textStyle = TextStyle(color = TextPrimary, fontSize = 15.sp), cursorBrush = SolidColor(AccentPurple),
+                    modifier = Modifier.weight(1f), decorationBox = { inner -> if (query.isEmpty()) Text("Enter username (e.g. @bishal)", color = TextMuted, fontSize = 14.sp); inner() })
+                if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Default.Close, "Clear", tint = TextMuted) }
+            }
+            Spacer(Modifier.height(12.dp))
+            if (loading) Text("Searching…", color = AccentPurple, fontSize = 13.sp, modifier = Modifier.padding(8.dp))
+            if (error.isNotBlank()) Text(error, color = TextSecondary, fontSize = 13.sp, modifier = Modifier.padding(12.dp))
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(results, key = { it.id }) { user ->
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(CardCharcoal).clickable(enabled = creatingId.isBlank()) {
+                        creatingId = user.id
+                        scope.launch {
+                            repository.createOrGetChat(user.uid).fold(
+                                onSuccess = { chatId -> onOpenChat(ChatUiModel(chatId, user.name, user.avatarUrl, "", "", 0, peerUserId = user.id)) },
+                                onFailure = { error = it.message ?: "Could not start chat" }
+                            )
+                            creatingId = ""
+                        }
+                    }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        ColorfulAvatar(user.name, 46.dp)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(user.name, color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                            Text("@${user.handle}", color = TextSecondary, fontSize = 12.sp)
+                        }
+                        Text(if (creatingId == user.id) "Opening…" else "Message", color = AccentPurple, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
+}
