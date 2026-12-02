@@ -2,6 +2,7 @@ package com.example.data.firebase
 
 import android.content.Context
 import com.google.firebase.auth.FirebaseAuth
+import com.example.call.CallCredentials
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
@@ -96,6 +97,27 @@ class BbisoApiClient(context: Context) {
             token = exchangeGoogleIdentity(true)
             send(token)
         }
+    }
+
+    suspend fun createCallCredentials(roomId: String): CallCredentials {
+        require(roomId.matches(Regex("[A-Za-z0-9_-]{8,80}"))) { "Invalid call room id" }
+        val response = request(
+            "/api/calls/token",
+            "POST",
+            JSONObject().put("roomId", roomId)
+        )
+        val credentials = CallCredentials(
+            roomId = response.optString("roomId"),
+            userId = response.optString("userId"),
+            participantId = response.optString("participantId"),
+            identity = response.optString("identity"),
+            token = response.optString("token"),
+            expiresInSeconds = response.optLong("expiresInSeconds", 0L)
+        )
+        if (!credentials.isValid() || credentials.roomId != roomId) {
+            throw IOException("Call server returned incomplete or mismatched participant credentials")
+        }
+        return credentials
     }
 
     suspend fun publicRequest(path: String): JSONObject = withContext(Dispatchers.IO) {

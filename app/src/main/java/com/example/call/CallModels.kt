@@ -1,5 +1,20 @@
 package com.example.call
 
+data class CallCredentials(
+    val roomId: String,
+    val userId: String,
+    val participantId: String,
+    val identity: String,
+    val token: String,
+    val expiresInSeconds: Long
+) {
+    fun isValid(): Boolean =
+        roomId.matches(Regex("[A-Za-z0-9_-]{8,80}")) &&
+            userId.matches(Regex("[a-fA-F0-9]{24}")) &&
+            participantId == userId && identity == userId &&
+            token.isNotBlank() && expiresInSeconds > 0
+}
+
 enum class CallKind { VOICE, VIDEO, GROUP }
 enum class CallStatus { IDLE, OUTGOING, INCOMING, CONNECTING, CONNECTED, ENDED, FAILED }
 enum class AudioRoute { EARPIECE, SPEAKER, BLUETOOTH }

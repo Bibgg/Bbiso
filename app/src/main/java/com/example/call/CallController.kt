@@ -15,6 +15,7 @@ class CallController(
     private val signaling: CallSignalingClient
 ) {
     private val _state = MutableStateFlow(CallUiState())
+    private var activeCredentials: CallCredentials? = null
     val state: StateFlow<CallUiState> = _state.asStateFlow()
     private val rtc = WebRtcClient(context, ::sendIceCandidate) { connection ->
         if (connection == PeerConnection.PeerConnectionState.CONNECTED) {
@@ -24,13 +25,41 @@ class CallController(
         }
     }
 
-    fun startOutgoing(roomId: String, kind: CallKind, token: String, peerName: String) {
+    fun startOutgoing(credentials: CallCredentials, kind: CallKind, peerName: String) {
+        if (!credentials.isValid()) {
+            _state.value = CallUiState(
+                callId = credentials.roomId,
+                kind = kind,
+                status = CallStatus.FAILED,
+                lastError = "Call server returned incomplete or mismatched participant credentials"
+            )
+            signaling.close()
+            rtc.closePeer()
+            return
+        }
+        activeCredentials = credentials
         _state.value = CallUiState(
-            callId = roomId, kind = kind, status = CallStatus.OUTGOING,
-            participants = listOf(CallParticipant("local", "You", isLocal = true), CallParticipant("remote", peerName))
+            callId = credentials.roomId, kind = kind, status = CallStatus.OUTGOING,
+            participants = listOf(
+                CallParticipant(credentials.userId, "You", isLocal = true),
+                CallParticipant("pending", peerName)
+            ),
+            lastError = null
         )
         rtc.createPeer(listOf(PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer()), enableVideo = kind != CallKind.VOICE)
-        signaling.connect(roomId, token, listener)
+        signaling.connect(credentials, listener)
+    }
+
+    /** Explicit retry entry point: callers must obtain a fresh room-bound token first. */
+    fun retryOutgoing(credentials: CallCredentials, kind: CallKind, peerName: String) {
+        if (_state.value.status != CallStatus.FAILED && _state.value.status != CallStatus.ENDED) return
+        startOutgoing(credentials, kind, peerName)
+    }
+
+    private fun failCall(message: String) {
+        signaling.close()
+        rtc.closePeer()
+        _state.value = _state.value.copy(status = CallStatus.FAILED, lastError = message)
     }
 
     fun acceptIncoming(iceServers: List<PeerConnection.IceServer>) {
@@ -70,13 +99,24 @@ class CallController(
     private val listener = object : CallSignalingClient.Listener {
         override fun onEvent(event: JSONObject) {
             when (event.optString("type")) {
-                "connected" -> if (_state.value.status == CallStatus.OUTGOING) {
-                    signaling.send("invite", JSONObject().put("kind", _state.value.kind.name.lowercase()))
-                    rtc.createOffer({ offer ->
-                        rtc.setLocalDescription(offer) { _state.value = _state.value.copy(lastError = it) }
-                        signaling.send("offer", JSONObject().put("sdp", offer.description).put("sdpType", "offer"))
-                    }) { _state.value = _state.value.copy(status = CallStatus.FAILED, lastError = it) }
+                "connected" -> {
+                    val expected = activeCredentials
+                    val matches = expected != null &&
+                        event.optString("roomId") == expected.roomId &&
+                        event.optString("userId") == expected.userId &&
+                        event.optString("participantId") == expected.participantId &&
+                        event.optString("identity") == expected.identity
+                    if (!matches) {
+                        failCall("Call server returned incomplete or mismatched participant credentials")
+                    } else if (_state.value.status == CallStatus.OUTGOING) {
+                        signaling.send("invite", JSONObject().put("kind", _state.value.kind.name.lowercase()))
+                        rtc.createOffer({ offer ->
+                            rtc.setLocalDescription(offer) { error -> if (error != null) failCall(error) }
+                            signaling.send("offer", JSONObject().put("sdp", offer.description).put("sdpType", "offer"))
+                        }) { error -> failCall(error) }
+                    }
                 }
+                "error" -> failCall(event.optString("message").ifBlank { "Call signaling rejected the credentials" })
                 "invite" -> {
                     val kind = runCatching { CallKind.valueOf(event.optString("kind", "voice").uppercase()) }.getOrDefault(CallKind.VOICE)
                     _state.value = _state.value.copy(kind = kind, status = CallStatus.INCOMING)
@@ -114,16 +154,21 @@ class CallController(
                 }
             }
         }
-        override fun onClosed(reason: String) { if (_state.value.status != CallStatus.ENDED) _state.value = _state.value.copy(status = CallStatus.ENDED) }
-        override fun onFailure(error: Throwable) { _state.value = _state.value.copy(status = CallStatus.FAILED, lastError = error.message) }
+        override fun onClosed(reason: String) {
+            if (_state.value.status != CallStatus.ENDED && _state.value.status != CallStatus.FAILED) {
+                _state.value = _state.value.copy(status = CallStatus.FAILED, lastError = reason.ifBlank { "Call signaling closed before connection" })
+            }
+        }
+        override fun onFailure(error: Throwable) { failCall(error.message ?: "Call signaling connection failed") }
     }
 
     fun end() {
         signaling.send("end")
         signaling.close()
         rtc.closePeer()
+        activeCredentials = null
         _state.value = _state.value.copy(status = CallStatus.ENDED)
     }
 
-    fun dispose() { signaling.close(); rtc.close() }
+    fun dispose() { activeCredentials = null; signaling.close(); rtc.close() }
 }

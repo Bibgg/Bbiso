@@ -319,11 +319,27 @@ app.post("/api/auth/google", firebaseAuth, async (req, res, next) => {
 });
 
 
-// Short-lived, call-scoped token. Separate from the 7-day app JWT.
+// Short-lived, room-bound call credentials. The authenticated MongoDB user ID is
+// the single canonical participant identity across the token, WebSocket and DO.
 app.post("/api/calls/token", requireAuth, (req, res) => {
-  const token = jwt.sign({ sub: req.user._id.toString(), scope: "call:signal" }, runtimeEnv.JWT_SECRET,
-    { expiresIn: "10m", issuer: "bbiso-api", audience: "bbiso-call" });
-  return res.json({ token, userId: req.user._id.toString(), expiresInSeconds: 600 });
+  const roomId = String(req.body?.roomId || "").trim();
+  if (!/^[A-Za-z0-9_-]{8,80}$/.test(roomId)) {
+    return res.status(400).json({ error: "A valid roomId (8-80 letters, numbers, _ or -) is required" });
+  }
+  const userId = String(req.user._id);
+  if (!/^[a-f0-9]{24}$/i.test(userId)) {
+    return res.status(500).json({ error: "Authenticated participant identity is invalid" });
+  }
+  const participantId = userId;
+  const identity = userId;
+  const token = jwt.sign({
+    sub: userId, userId, participantId, identity, roomId, scope: "call:signal"
+  }, runtimeEnv.JWT_SECRET, {
+    expiresIn: "10m", issuer: "bbiso-api", audience: "bbiso-call"
+  });
+  return res.json({
+    roomId, userId, participantId, identity, token, expiresInSeconds: 600
+  });
 });
 
 app.get("/api/users/handle-availability", requireAuth, async (req, res, next) => {
