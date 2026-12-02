@@ -46,8 +46,10 @@ export default {
         claims.scope !== "call:signal" ||
         typeof claims.sub !== "string" ||
         !claims.sub ||
+        typeof claims.chatId !== "string" ||
+        !/^[a-f0-9]{24}$/i.test(claims.chatId) ||
         claims.roomId !== roomId ||
-        claims.chatId !== roomId ||
+        roomId !== `bbiso_${claims.chatId.toLowerCase()}` ||
         !Array.isArray(claims.participantIds) ||
         !claims.participantIds.includes(claims.sub) ||
         claims.participantIds.length < 2
