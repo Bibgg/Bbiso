@@ -341,7 +341,7 @@ app.post("/api/calls/token", requireAuth, async (req, res, next) => {
       return res.status(403).json({ error: "This chat is not eligible for calling" });
     }
 
-    const roomId = String(chat._id);
+    const roomId = createCallRoomId(String(chat._id));
     const token = jwt.sign({
       sub: userId,
       scope: "call:signal",
@@ -959,6 +959,14 @@ app.use((err, _req, res, _next) => {
   res.status(500).json({ error: "Internal server error" });
 });
 
+function createCallRoomId(chatId) {
+  const normalizedChatId = String(chatId || "").trim().toLowerCase();
+  if (!/^[a-f0-9]{24}$/.test(normalizedChatId)) throw new Error("A valid MongoDB chat ID is required to create a call room");
+  const roomId = `bbiso_${normalizedChatId}`;
+  if (!/^[A-Za-z0-9_-]{8,80}$/.test(roomId)) throw new Error("Generated call room ID is invalid");
+  return roomId;
+}
+
 function configureEnv(env) {
   runtimeEnv = {
     MONGO_URI: env.MONGODB_URI || "",
@@ -974,4 +982,4 @@ function configureEnv(env) {
   return runtimeEnv;
 }
 
-module.exports = { app, configureEnv };
+module.exports = { app, configureEnv, createCallRoomId };
