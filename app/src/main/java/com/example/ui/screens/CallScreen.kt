@@ -8,9 +8,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CallEnd
+import androidx.compose.material.icons.filled.Cameraswitch
 import androidx.compose.material.icons.filled.Hearing
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
+import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material.icons.filled.VideocamOff
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -20,9 +23,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import android.Manifest
@@ -38,6 +43,9 @@ import com.example.data.firebase.OmniBackendRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import org.webrtc.RendererCommon
+import org.webrtc.SurfaceViewRenderer
+import org.webrtc.VideoTrack
 import java.util.concurrent.TimeUnit
 
 @Composable
@@ -65,6 +73,10 @@ internal fun CallScreen(
 
     val activeController = controller
     val state = activeController?.state?.collectAsState()?.value ?: com.example.call.CallUiState()
+    val localVideo = activeController?.localVideo?.collectAsState()?.value
+    val remoteVideo = activeController?.remoteVideo?.collectAsState()?.value
+    val videoMode = isVideo || state.kind == CallKind.VIDEO
+    val showRemoteVideo = videoMode && remoteVideo != null
     var elapsedSeconds by remember { mutableIntStateOf(0) }
     var hasAudioPermission by remember {
         mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
@@ -149,7 +161,7 @@ internal fun CallScreen(
     val statusText = when (state.status) {
         CallStatus.IDLE -> "Preparing secure call…"
         CallStatus.OUTGOING -> "Calling…"
-        CallStatus.INCOMING -> "Incoming call"
+        CallStatus.INCOMING -> if (videoMode) "Incoming video call" else "Incoming call"
         CallStatus.CONNECTING -> "Connecting…"
         CallStatus.CONNECTED -> "Connected"
         CallStatus.ENDED -> "Call ended"
@@ -159,23 +171,41 @@ internal fun CallScreen(
 
     Box(Modifier.fillMaxSize().background(Color(0xFF08080D))) {
         AnimatedMessagesBackground(BgAnimType.AURORA_WAVE, BgPalette.AURORA)
-        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.42f)))
-        Column(Modifier.align(Alignment.Center).padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(Modifier.size(112.dp).clip(CircleShape).background(Color(0xFF7137A8)), contentAlignment = Alignment.Center) {
-                Text(peerName.take(1).uppercase(), color = Color.White, fontSize = 42.sp, fontWeight = FontWeight.Bold)
+
+        // Live video: the other person fills the screen, our own camera is a small preview in the corner.
+        if (showRemoteVideo && remoteVideo != null) {
+            VideoRenderer(remoteVideo, mirror = false, overlay = false, modifier = Modifier.fillMaxSize())
+        }
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = if (showRemoteVideo) 0.12f else 0.42f)))
+
+        if (showRemoteVideo) {
+            Column(Modifier.align(Alignment.TopStart).statusBarsPadding().padding(16.dp)) {
+                Text(peerName, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Text(if (state.status == CallStatus.CONNECTED) time else statusText, color = Color(0xFFE5E0EF), fontSize = 13.sp)
             }
-            Spacer(Modifier.height(18.dp))
-            Text(peerName, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(8.dp))
-            Text(if (state.status == CallStatus.CONNECTED) time else statusText, color = Color(0xFFD0C8DE), fontSize = 15.sp)
-            if (isVideo) {
-                Spacer(Modifier.height(12.dp))
-                Text("Video preview is not enabled yet. Complete voice-call validation first.", color = Color(0xFFFFD28A), fontSize = 12.sp)
+        } else {
+            Column(Modifier.align(Alignment.Center).padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(Modifier.size(112.dp).clip(CircleShape).background(Color(0xFF7137A8)), contentAlignment = Alignment.Center) {
+                    Text(peerName.take(1).uppercase(), color = Color.White, fontSize = 42.sp, fontWeight = FontWeight.Bold)
+                }
+                Spacer(Modifier.height(18.dp))
+                Text(peerName, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(8.dp))
+                Text(if (state.status == CallStatus.CONNECTED) time else statusText, color = Color(0xFFD0C8DE), fontSize = 15.sp)
+                if (state.lastError != null && state.status == CallStatus.FAILED) {
+                    Spacer(Modifier.height(12.dp))
+                    Text(state.lastError!!, color = Color(0xFFFF9B9B), fontSize = 12.sp)
+                }
             }
-            if (state.lastError != null && state.status == CallStatus.FAILED) {
-                Spacer(Modifier.height(12.dp))
-                Text(state.lastError!!, color = Color(0xFFFF9B9B), fontSize = 12.sp)
-            }
+        }
+
+        if (videoMode && localVideo != null && state.cameraEnabled) {
+            VideoRenderer(
+                localVideo,
+                mirror = state.frontCamera,
+                overlay = true,
+                modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(12.dp).size(108.dp, 156.dp)
+            )
         }
 
         Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(horizontal = 22.dp, vertical = 28.dp)) {
@@ -185,24 +215,65 @@ internal fun CallScreen(
                         activeController?.rejectIncoming()
                         onEnd()
                     }
-                    CallControl(Icons.Default.Call, "Accept", Color(0xFF16A34A)) {
+                    CallControl(if (videoMode) Icons.Default.Videocam else Icons.Default.Call, "Accept", Color(0xFF16A34A)) {
                         activeController?.acceptIncoming()
                     }
                 }
             } else {
+                val controlWidth = if (videoMode) 60.dp else 82.dp
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-                    CallControl(if (state.micMuted) Icons.Default.MicOff else Icons.Default.Mic, if (state.micMuted) "Unmute" else "Mute", Color(0xFF292434)) {
+                    CallControl(if (state.micMuted) Icons.Default.MicOff else Icons.Default.Mic, if (state.micMuted) "Unmute" else "Mute", Color(0xFF292434), controlWidth) {
                         activeController?.setMuted(!state.micMuted)
                     }
+                    if (videoMode) {
+                        CallControl(if (state.cameraEnabled) Icons.Default.Videocam else Icons.Default.VideocamOff, if (state.cameraEnabled) "Camera" else "Cam off", Color(0xFF292434), controlWidth) {
+                            activeController?.setCameraEnabled(!state.cameraEnabled)
+                        }
+                        CallControl(Icons.Default.Cameraswitch, "Flip", Color(0xFF292434), controlWidth) {
+                            activeController?.switchCamera()
+                        }
+                    }
                     CallControl(if (state.audioRoute == AudioRoute.SPEAKER) Icons.Default.VolumeUp else Icons.Default.Hearing,
-                        if (state.audioRoute == AudioRoute.SPEAKER) "Speaker" else "Earpiece", Color(0xFF292434)) {
+                        if (state.audioRoute == AudioRoute.SPEAKER) "Speaker" else "Earpiece", Color(0xFF292434), controlWidth) {
                         activeController?.setAudioRoute(if (state.audioRoute == AudioRoute.SPEAKER) AudioRoute.EARPIECE else AudioRoute.SPEAKER)
                     }
-                    CallControl(Icons.Default.CallEnd, "End", Color(0xFFEF4444)) {
+                    CallControl(Icons.Default.CallEnd, "End", Color(0xFFEF4444), controlWidth) {
                         activeController?.end()
                         onEnd()
                     }
                 }
+            }
+        }
+    }
+}
+
+/** Draws a WebRTC video track on a hardware-accelerated surface. */
+@Composable
+private fun VideoRenderer(track: VideoTrack, mirror: Boolean, overlay: Boolean, modifier: Modifier) {
+    val eglContext = remember { WebRtcClient.eglBaseContext() }
+    var renderer by remember { mutableStateOf<SurfaceViewRenderer?>(null) }
+    AndroidView(
+        modifier = modifier,
+        factory = { ctx ->
+            SurfaceViewRenderer(ctx).apply {
+                init(eglContext, null)
+                setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FILL)
+                setEnableHardwareScaler(true)
+                setZOrderMediaOverlay(overlay)
+                renderer = this
+            }
+        },
+        update = { it.setMirror(mirror) },
+        onRelease = { try { it.release() } catch (_: Exception) { } }
+    )
+    DisposableEffect(track, renderer) {
+        val view = renderer
+        if (view != null) {
+            try { track.addSink(view) } catch (_: Exception) { }
+        }
+        onDispose {
+            if (view != null) {
+                try { track.removeSink(view) } catch (_: Exception) { }
             }
         }
     }
@@ -213,18 +284,19 @@ private fun CallControl(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
     background: Color,
+    width: Dp = 82.dp,
     onClick: () -> Unit
 ) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(82.dp)) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(width)) {
         Box(
-            Modifier.size(58.dp).clip(CircleShape).background(background)
+            Modifier.size(54.dp).clip(CircleShape).background(background)
                 .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape)
                 .clickable(onClick = onClick),
             contentAlignment = Alignment.Center
         ) {
-            Icon(icon, label, tint = Color.White, modifier = Modifier.size(25.dp))
+            Icon(icon, label, tint = Color.White, modifier = Modifier.size(24.dp))
         }
         Spacer(Modifier.height(7.dp))
-        Text(label, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+        Text(label, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1)
     }
 }

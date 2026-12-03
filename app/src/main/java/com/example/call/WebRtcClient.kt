@@ -29,6 +29,9 @@ class WebRtcClient(
         private var sharedFactory: PeerConnectionFactory? = null
         private val sharedEgl: EglBase by lazy { EglBase.create() }
 
+        /** EGL context shared by the encoder, decoder, camera capture and the on-screen video renderers. */
+        fun eglBaseContext(): EglBase.Context = sharedEgl.eglBaseContext
+
         fun getOrCreateFactory(context: Context): PeerConnectionFactory {
             return sharedFactory ?: synchronized(this) {
                 sharedFactory ?: run {
@@ -57,6 +60,12 @@ class WebRtcClient(
     private var remoteDescriptionSet = false
     private val pendingIceCandidates = mutableListOf<IceCandidate>()
 
+    /** Called when the other person's video track arrives. May be invoked on a WebRTC thread. */
+    var onRemoteVideoTrack: ((VideoTrack) -> Unit)? = null
+
+    /** The local camera track, or null for voice-only calls. */
+    val localVideoTrack: VideoTrack? get() = videoTrack
+
     fun createPeer(iceServers: List<PeerConnection.IceServer>, enableVideo: Boolean = true) {
         closePeer()
         val config = PeerConnection.RTCConfiguration(iceServers).apply {
@@ -77,7 +86,10 @@ class WebRtcClient(
             override fun onDataChannel(channel: org.webrtc.DataChannel) = Unit
             override fun onRenegotiationNeeded() = Unit
             override fun onAddTrack(receiver: org.webrtc.RtpReceiver, streams: Array<out org.webrtc.MediaStream>) = Unit
-            override fun onTrack(transceiver: org.webrtc.RtpTransceiver) = Unit
+            override fun onTrack(transceiver: org.webrtc.RtpTransceiver) {
+                val track = transceiver.receiver.track()
+                if (track is VideoTrack) this@WebRtcClient.onRemoteVideoTrack?.invoke(track)
+            }
         }) ?: error("Unable to create WebRTC peer connection")
 
         val audioConstraints = MediaConstraints().apply {
@@ -102,7 +114,7 @@ class WebRtcClient(
         textureHelper = SurfaceTextureHelper.create("BbisoCameraCapture", sharedEgl.eglBaseContext)
         videoSource = factory.createVideoSource(videoCapturer.isScreencast)
         videoCapturer.initialize(textureHelper, context.applicationContext, videoSource!!.capturerObserver)
-        videoCapturer.startCapture(1280, 720, 24)
+        videoCapturer.startCapture(960, 540, 24)
         videoTrack = factory.createVideoTrack("bbiso-video", videoSource).also {
             peer?.addTrack(it, listOf("bbiso-stream"))
         }

@@ -12,6 +12,7 @@ import org.json.JSONObject
 import org.webrtc.IceCandidate
 import org.webrtc.PeerConnection
 import org.webrtc.SessionDescription
+import org.webrtc.VideoTrack
 
 /** Coordinates call lifecycle; transport, RTC media, and UI state remain independently testable. */
 class CallController(
@@ -19,6 +20,8 @@ class CallController(
     private val signaling: CallSignalingClient
 ) {
     private val _state = MutableStateFlow(CallUiState())
+    private val _localVideo = MutableStateFlow<VideoTrack?>(null)
+    private val _remoteVideo = MutableStateFlow<VideoTrack?>(null)
     private var pendingOffer: String? = null
     private var peerCreated = false
     private var signalingConnected = false
@@ -26,6 +29,12 @@ class CallController(
     private val outgoingIceQueue = mutableListOf<JSONObject>()
     private var audioFocusRequest: AudioFocusRequest? = null
     val state: StateFlow<CallUiState> = _state.asStateFlow()
+
+    /** Our own camera preview track (null on voice calls or while the camera is unavailable). */
+    val localVideo: StateFlow<VideoTrack?> = _localVideo.asStateFlow()
+
+    /** The other person's live video track (null until it arrives). */
+    val remoteVideo: StateFlow<VideoTrack?> = _remoteVideo.asStateFlow()
 
     private val rtc = WebRtcClient(context, ::sendIceCandidate) { connection ->
         if (connection == PeerConnection.PeerConnectionState.CONNECTED) {
@@ -37,6 +46,17 @@ class CallController(
         } else if (connection == PeerConnection.PeerConnectionState.FAILED) {
             _state.value = _state.value.copy(status = CallStatus.FAILED, lastError = "WebRTC connection failed")
         }
+    }
+
+    init {
+        rtc.onRemoteVideoTrack = { track -> _remoteVideo.value = track }
+    }
+
+    private fun createPeerConnection(extraServers: List<PeerConnection.IceServer> = emptyList()) {
+        _remoteVideo.value = null
+        rtc.createPeer(buildIceServers(extraServers), enableVideo = _state.value.kind != CallKind.VOICE)
+        peerCreated = true
+        _localVideo.value = rtc.localVideoTrack
     }
 
     private fun acquireCallAudioFocus() {
@@ -118,8 +138,9 @@ class CallController(
                 CallParticipant(peerUserId, peerName)
             )
         )
-        rtc.createPeer(buildIceServers(), enableVideo = kind != CallKind.VOICE)
-        peerCreated = true
+        // Video calls default to the loudspeaker because the phone is held away from the ear.
+        if (kind != CallKind.VOICE) setAudioRoute(AudioRoute.SPEAKER)
+        createPeerConnection()
         signaling.connect(roomId, token, listener)
     }
 
@@ -139,13 +160,13 @@ class CallController(
                 CallParticipant(peerUserId, peerName)
             )
         )
+        if (kind != CallKind.VOICE) setAudioRoute(AudioRoute.SPEAKER)
         signaling.connect(roomId, token, listener)
     }
 
     fun acceptIncoming(iceServers: List<PeerConnection.IceServer> = emptyList()) {
         if (!peerCreated) {
-            rtc.createPeer(buildIceServers(iceServers), enableVideo = _state.value.kind != CallKind.VOICE)
-            peerCreated = true
+            createPeerConnection(iceServers)
         }
         _state.value = _state.value.copy(status = CallStatus.CONNECTING)
         signaling.send("accept")
@@ -157,8 +178,7 @@ class CallController(
 
     private fun answerOffer(sdpText: String) {
         if (!peerCreated) {
-            rtc.createPeer(buildIceServers(), enableVideo = _state.value.kind != CallKind.VOICE)
-            peerCreated = true
+            createPeerConnection()
         }
         val offer = SessionDescription(SessionDescription.Type.OFFER, sdpText)
         rtc.setRemoteDescription(offer, {
@@ -311,6 +331,9 @@ class CallController(
         signalingConnected = false
         localDescriptionReady = false
         outgoingIceQueue.clear()
+        // Detach the on-screen renderers before the tracks are disposed.
+        _localVideo.value = null
+        _remoteVideo.value = null
         signaling.close()
         rtc.closePeer()
         releaseCallAudioFocus()
@@ -321,6 +344,8 @@ class CallController(
         signalingConnected = false
         localDescriptionReady = false
         outgoingIceQueue.clear()
+        _localVideo.value = null
+        _remoteVideo.value = null
         signaling.close()
         rtc.close()
         releaseCallAudioFocus()
