@@ -14,6 +14,7 @@ val NeonPurple = Color(0xFFB026FF)
 val NeonPurpleGlow = Color(0x66B026FF)
 val CyberCyan = Color(0xFF00FFFF)
 val CyberCyanGlow = Color(0x6600FFFF)
+val AccentPurple = Color(0xFFA855F7)
 
 // Feedback & Interaction Colors
 val UpvoteOrange = Color(0xFFFF5722)
