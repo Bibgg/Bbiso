@@ -883,6 +883,70 @@ app.post("/api/groups", requireAuth, async (req, res, next) => {
   } catch (error) { return next(error); }
 });
 
+app.post("/api/chats/:id/convert-to-group", requireAuth, async (req, res, next) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ error: "Invalid chat ID" });
+    const parsed = z.object({
+      name: z.string().trim().min(2).max(60),
+      visibility: z.enum(["public", "private"]),
+      memberUids: z.array(z.string().min(1).max(128)).min(1).max(6)
+    }).strict().safeParse(req.body || {});
+    if (!parsed.success) return res.status(400).json({ error: "A group name, visibility and at least one new member are required" });
+    const chat = await Chat.findOne({ _id: req.params.id, participants: req.user._id });
+    if (!chat) return res.status(404).json({ error: "Chat not found or you are not a participant" });
+    if (chat.chatType === "group") return res.status(409).json({ error: "This conversation is already a group" });
+    const invitees = [];
+    for (const uid of [...new Set(parsed.data.memberUids)]) {
+      if (uid === (req.user.firebaseUid || req.user.id)) continue;
+      const user = await findUserByUid(uid);
+      if (!user) return res.status(404).json({ error: "One or more invited members were not found" });
+      if (!chat.participants.some(id => String(id) === String(user._id))) invitees.push(user);
+    }
+    const members = [...chat.participants.map(id => String(id)), ...invitees.map(user => String(user._id))];
+    if (members.length > 8) return res.status(409).json({ error: "Group calls support up to 8 members" });
+    chat.chatType = "group";
+    chat.groupName = parsed.data.name;
+    chat.groupVisibility = parsed.data.visibility;
+    chat.createdBy = req.user._id;
+    chat.inviteCode = parsed.data.visibility === "private" ? randomBytes(12).toString("base64url") : "";
+    for (const user of invitees) {
+      chat.participants.push(user._id);
+      chat.participantUids.push(user.firebaseUid || String(user._id));
+    }
+    chat.updatedAt = new Date();
+    await chat.save();
+    return res.status(200).json({ item: {
+      id: String(chat._id), chatId: String(chat._id), name: chat.groupName,
+      visibility: chat.groupVisibility, participantCount: chat.participants.length,
+      inviteCode: chat.groupVisibility === "private" ? chat.inviteCode : ""
+    } });
+  } catch (error) { return next(error); }
+});
+
+app.post("/api/groups/:id/members", requireAuth, async (req, res, next) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ error: "Invalid group ID" });
+    const parsed = z.object({ memberUids: z.array(z.string().min(1).max(128)).min(1).max(7) }).strict().safeParse(req.body || {});
+    if (!parsed.success) return res.status(400).json({ error: "Select at least one member to add" });
+    const group = await Chat.findOne({ _id: req.params.id, chatType: "group", participants: req.user._id });
+    if (!group) return res.status(404).json({ error: "Group not found or you are not a member" });
+    const invitees = [];
+    for (const uid of [...new Set(parsed.data.memberUids)]) {
+      const user = await findUserByUid(uid);
+      if (!user) return res.status(404).json({ error: "One or more invited members were not found" });
+      if (!group.participants.some(id => String(id) === String(user._id))) invitees.push(user);
+    }
+    if (group.participants.length + invitees.length > 8) return res.status(409).json({ error: "A group can have up to 8 members" });
+    for (const user of invitees) {
+      group.participants.push(user._id);
+      group.participantUids.push(user.firebaseUid || String(user._id));
+    }
+    group.updatedAt = new Date();
+    await group.save();
+    return res.json({ item: { id: String(group._id), chatId: String(group._id), name: group.groupName, visibility: group.groupVisibility, participantCount: group.participants.length } });
+  } catch (error) { return next(error); }
+});
+
 app.get("/api/groups/public", requireAuth, async (req, res, next) => {
   try {
     const search = String(req.query.q || "").trim().slice(0, 60);
