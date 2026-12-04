@@ -78,7 +78,7 @@ internal fun CallScreen(
     val remoteVideo = activeController?.remoteVideo?.collectAsState()?.value
     // Treat as video mode if started as video OR user later enabled the camera
     val videoMode = isVideo || state.kind == CallKind.VIDEO || state.cameraEnabled
-    val showRemoteVideo = videoMode && remoteVideo != null && remoteVideo.enabled()
+    val showRemoteVideo = videoMode && remoteVideo != null
     var elapsedSeconds by remember { mutableIntStateOf(0) }
     var hasAudioPermission by remember {
         mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
@@ -323,5 +323,3 @@ private fun CallControl(
         Text(label, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1)
     }
 }
-
-private fun VideoTrack.enabled(): Boolean = try { this.enabled() } catch (_: Exception) { true }
