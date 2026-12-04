@@ -32,6 +32,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import android.Manifest
 import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import android.media.AudioManager
+import android.media.Ringtone
+import android.media.RingtoneManager
+import android.media.ToneGenerator
 import androidx.core.content.ContextCompat
 import com.example.call.AudioRoute
 import com.example.call.CallController
@@ -137,6 +142,39 @@ internal fun CallScreen(
                 callInitialized = false
                 ctrl.fail(it.message ?: "Could not authenticate this call")
             }
+    }
+
+    // Play the system ringtone for incoming calls and a ringback tone for outgoing calls.
+    // The effect is keyed to call status, so audio stops as soon as the call is accepted,
+    // rejected, connected, ended, or the screen is disposed.
+    DisposableEffect(state.status) {
+        var incomingRingtone: Ringtone? = null
+        var outgoingRingback: ToneGenerator? = null
+
+        when (state.status) {
+            CallStatus.INCOMING -> {
+                val ringtoneUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+                incomingRingtone = RingtoneManager.getRingtone(context, ringtoneUri)
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.LOLLIPOP) {
+                    incomingRingtone?.audioAttributes = AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build()
+                }
+                runCatching { incomingRingtone?.play() }
+            }
+            CallStatus.OUTGOING -> {
+                outgoingRingback = ToneGenerator(AudioManager.STREAM_VOICE_CALL, 70)
+                runCatching { outgoingRingback?.startTone(ToneGenerator.TONE_SUP_RINGTONE) }
+            }
+            else -> Unit
+        }
+
+        onDispose {
+            runCatching { incomingRingtone?.stop() }
+            runCatching { outgoingRingback?.stopTone() }
+            runCatching { outgoingRingback?.release() }
+        }
     }
 
     LaunchedEffect(state.status) {
