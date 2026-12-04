@@ -40,6 +40,7 @@ import android.media.ToneGenerator
 import androidx.core.content.ContextCompat
 import com.example.call.AudioRoute
 import com.example.call.CallController
+import com.example.call.CallForegroundService
 import com.example.call.CallKind
 import com.example.call.CallSignalingClient
 import com.example.call.CallStatus
@@ -47,6 +48,7 @@ import com.example.call.WebRtcClient
 import com.example.data.firebase.OmniBackendRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.webrtc.RendererCommon
 import org.webrtc.SurfaceViewRenderer
@@ -128,6 +130,7 @@ internal fun CallScreen(
                         kind = if (isVideo) CallKind.VIDEO else CallKind.VOICE
                     )
                 } else {
+                    launch { repository.notifyIncomingCall(chatId, kind, peerName) }
                     ctrl.startOutgoing(
                         roomId = credentials.roomId,
                         kind = if (isVideo) CallKind.VIDEO else CallKind.VOICE,
@@ -142,6 +145,15 @@ internal fun CallScreen(
                 callInitialized = false
                 ctrl.fail(it.message ?: "Could not authenticate this call")
             }
+    }
+
+    // Keep the call process active while the app is minimized or the screen is locked.
+    LaunchedEffect(state.status, videoMode, peerName) {
+        when (state.status) {
+            CallStatus.OUTGOING, CallStatus.CONNECTING, CallStatus.CONNECTED -> CallForegroundService.start(context, peerName, videoMode)
+            CallStatus.ENDED, CallStatus.FAILED -> CallForegroundService.stop(context)
+            else -> Unit
+        }
     }
 
     // Play the system ringtone for incoming calls and a ringback tone for outgoing calls.
