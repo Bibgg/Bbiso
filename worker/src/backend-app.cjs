@@ -886,7 +886,7 @@ app.get("/api/groups/public", requireAuth, async (req, res, next) => {
   try {
     const search = String(req.query.q || "").trim().slice(0, 60);
     const filter = { chatType: "group", groupVisibility: "public", participants: { $ne: req.user._id } };
-    if (search) filter.groupName = { $regex: search.replace(/[.*+?^${}()|[\]\\]/g, "\\app.get("/api/chats", requireAuth, async (req, res, next) => {"), $options: "i" };
+    if (search) filter.groupName = { $regex: search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), $options: "i" };
     const groups = await Chat.find(filter).select("groupName groupVisibility participants updatedAt").sort({ updatedAt: -1 }).limit(40).lean();
     return res.json({ items: groups.map(group => ({
       id: String(group._id), chatId: String(group._id), name: group.groupName,
