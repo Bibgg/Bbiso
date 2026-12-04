@@ -1,3 +1,3 @@
 package com.example.ui.screens
 
-// temporary placeholder - uploading full content next
+// temporary - will put full content in next call if needed
