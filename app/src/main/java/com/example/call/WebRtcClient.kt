@@ -190,10 +190,10 @@ class WebRtcClient(
 
     /** Enable/disable local camera. If the track was never started, starts capture. */
     fun setCameraEnabled(enabled: Boolean) {
-        if (enabled && videoTrack == null) {
-            startCamera(enabled = true)
+        if (enabled) {
+            startCameraCapture()
         } else {
-            videoTrack?.setEnabled(enabled)
+            videoTrack?.setEnabled(false)
         }
     }
 
