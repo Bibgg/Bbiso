@@ -3,6 +3,7 @@ const mongoose = require("mongoose");
 const jwt = require("jsonwebtoken");
 const helmet = require("helmet");
 const cors = require("cors");
+const { randomBytes } = require("crypto");
 const { z } = require("zod");
 const { requireFirebaseAuth } = require("./backend-firebase-auth.cjs");
 const { createUploadTicket } = require("./backend-cloudinary-upload.cjs");
@@ -219,6 +220,11 @@ const ProfileView = mongoose.model("ProfileView", profileViewSchema);
 const chatSchema = new mongoose.Schema({
   participants: [{ type: mongoose.Schema.Types.ObjectId, ref: "User", required: true }],
   participantUids: [{ type: String, required: true }],
+  chatType: { type: String, enum: ["direct", "group"], default: "direct", index: true },
+  groupName: { type: String, default: "", trim: true, maxlength: 60 },
+  groupVisibility: { type: String, enum: ["public", "private"], default: "private" },
+  createdBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
+  inviteCode: { type: String, default: "", index: true, sparse: true },
   lastMessage: { type: String, default: "" },
   updatedAt: { type: Date, default: Date.now, index: true }
 });
@@ -374,7 +380,7 @@ app.post("/api/devices/fcm-token", requireAuth, async (req, res, next) => {
 
 app.post("/api/calls/notify", requireAuth, async (req, res, next) => {
   try {
-    const parsed = z.object({ chatId: z.string().regex(/^[a-f0-9]{24}$/i), kind: z.enum(["voice", "video"]), callerName: z.string().max(60).optional().default("") }).strict().safeParse(req.body || {});
+    const parsed = z.object({ chatId: z.string().regex(/^[a-f0-9]{24}$/i), kind: z.enum(["voice", "video", "group"]), callerName: z.string().max(60).optional().default("") }).strict().safeParse(req.body || {});
     if (!parsed.success) return res.status(400).json({ error: "A valid chat and call type are required" });
     const chat = await Chat.findOne({ _id: parsed.data.chatId, participants: req.user._id }).select("participants").lean();
     if (!chat) return res.status(404).json({ error: "Chat not found or you are not a participant" });
@@ -836,6 +842,92 @@ app.post("/api/stories/:id/views", requireAuth, async (req, res, next) => {
     return res.json({ viewed: true });
   } catch (e) { next(e); }
 });
+// Group chats support discoverable public rooms and invite-only private rooms.
+app.post("/api/groups", requireAuth, async (req, res, next) => {
+  try {
+    const parsed = z.object({
+      name: z.string().trim().min(2).max(60),
+      visibility: z.enum(["public", "private"]),
+      memberUids: z.array(z.string().min(1).max(128)).max(7).default([])
+    }).strict().safeParse(req.body || {});
+    if (!parsed.success) return res.status(400).json({ error: "A group name, visibility and up to 7 invited members are required" });
+    const uniqueUids = [...new Set(parsed.data.memberUids)].filter(uid => uid !== (req.user.firebaseUid || req.user.id));
+    if (uniqueUids.length !== parsed.data.memberUids.length) return res.status(400).json({ error: "Duplicate or self member IDs are not allowed" });
+    const invited = uniqueUids.length ? await User.find({
+      $or: [{ firebaseUid: { $in: uniqueUids } }, ...(uniqueUids.every(mongoose.isValidObjectId) ? [{ _id: { $in: uniqueUids } }] : [])]
+    }).select("_id firebaseUid").lean() : [];
+    const resolved = new Map();
+    for (const user of invited) {
+      if (user.firebaseUid) resolved.set(user.firebaseUid, user);
+      resolved.set(String(user._id), user);
+    }
+    const missing = uniqueUids.filter(uid => !resolved.has(uid));
+    if (missing.length) return res.status(404).json({ error: "One or more invited members were not found", missing });
+    const members = [req.user, ...uniqueUids.map(uid => resolved.get(uid))];
+    const inviteCode = parsed.data.visibility === "private" ? randomBytes(12).toString("base64url") : "";
+    const group = await Chat.create({
+      chatType: "group",
+      groupName: parsed.data.name,
+      groupVisibility: parsed.data.visibility,
+      createdBy: req.user._id,
+      inviteCode,
+      participants: members.map(user => user._id),
+      participantUids: members.map(user => user.firebaseUid || String(user._id))
+    });
+    return res.status(201).json({ item: {
+      id: String(group._id), chatId: String(group._id), name: group.groupName,
+      visibility: group.groupVisibility, participantCount: group.participants.length,
+      inviteCode: group.groupVisibility === "private" ? group.inviteCode : ""
+    } });
+  } catch (error) { return next(error); }
+});
+
+app.get("/api/groups/public", requireAuth, async (req, res, next) => {
+  try {
+    const search = String(req.query.q || "").trim().slice(0, 60);
+    const filter = { chatType: "group", groupVisibility: "public", participants: { $ne: req.user._id } };
+    if (search) filter.groupName = { $regex: search.replace(/[.*+?^${}()|[\]\\]/g, "\\app.get("/api/chats", requireAuth, async (req, res, next) => {"), $options: "i" };
+    const groups = await Chat.find(filter).select("groupName groupVisibility participants updatedAt").sort({ updatedAt: -1 }).limit(40).lean();
+    return res.json({ items: groups.map(group => ({
+      id: String(group._id), chatId: String(group._id), name: group.groupName,
+      visibility: "public", participantCount: group.participants.length
+    })) });
+  } catch (error) { return next(error); }
+});
+
+app.post("/api/groups/:id/join", requireAuth, async (req, res, next) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ error: "Invalid group ID" });
+    const group = await Chat.findOne({ _id: req.params.id, chatType: "group", groupVisibility: "public" });
+    if (!group) return res.status(404).json({ error: "Public group not found" });
+    if (!group.participants.some(id => String(id) === String(req.user._id))) {
+      if (group.participants.length >= 8) return res.status(409).json({ error: "This group has reached the 8-member limit" });
+      group.participants.push(req.user._id);
+      group.participantUids.push(req.user.firebaseUid || req.user.id);
+      group.updatedAt = new Date();
+      await group.save();
+    }
+    return res.json({ item: { id: String(group._id), chatId: String(group._id), name: group.groupName, visibility: "public", participantCount: group.participants.length } });
+  } catch (error) { return next(error); }
+});
+
+app.post("/api/groups/join-by-invite", requireAuth, async (req, res, next) => {
+  try {
+    const parsed = z.object({ inviteCode: z.string().min(12).max(64) }).strict().safeParse(req.body || {});
+    if (!parsed.success) return res.status(400).json({ error: "A valid private group invite code is required" });
+    const group = await Chat.findOne({ chatType: "group", groupVisibility: "private", inviteCode: parsed.data.inviteCode });
+    if (!group) return res.status(404).json({ error: "Private group invite is invalid or expired" });
+    if (!group.participants.some(id => String(id) === String(req.user._id))) {
+      if (group.participants.length >= 8) return res.status(409).json({ error: "This group has reached the 8-member limit" });
+      group.participants.push(req.user._id);
+      group.participantUids.push(req.user.firebaseUid || req.user.id);
+      group.updatedAt = new Date();
+      await group.save();
+    }
+    return res.json({ item: { id: String(group._id), chatId: String(group._id), name: group.groupName, visibility: "private", participantCount: group.participants.length } });
+  } catch (error) { return next(error); }
+});
+
 app.get("/api/chats", requireAuth, async (req, res, next) => {
   try {
     const items = await Chat.find({ participants: req.user._id }).populate("participants", "name handle avatarUrl firebaseUid").sort({ updatedAt: -1 }).limit(100).lean();
@@ -844,6 +936,10 @@ app.get("/api/chats", requireAuth, async (req, res, next) => {
       return {
         ...c,
         participants: c.participantUids,
+        chatType: c.chatType || (c.participants?.length > 2 ? "group" : "direct"),
+        groupName: c.groupName || "",
+        groupVisibility: c.groupVisibility || "private",
+        participantCount: c.participants?.length || 0,
         otherUser: other ? { id: String(other._id), uid: other.firebaseUid || String(other._id), name: other.name, handle: other.handle, avatarUrl: other.avatarUrl } : null,
         id: c._id.toString(), chatId: c._id.toString()
       };
@@ -855,8 +951,8 @@ app.post("/api/chats", requireAuth, async (req, res, next) => {
     const other = await findUserByUid(String(req.body.userUid || ""));
     if (!other) return res.status(404).json({ error: "User not found" });
     if (other.id === req.user.id) return res.status(400).json({ error: "Cannot start a chat with yourself" });
-    let chat = await Chat.findOne({ participants: { $all: [req.user._id, other._id], $size: 2 } });
-    if (!chat) chat = await Chat.create({ participants: [req.user._id, other._id], participantUids: [req.user.firebaseUid || req.user.id, other.firebaseUid || other.id] });
+    let chat = await Chat.findOne({ chatType: { $ne: "group" }, participants: { $all: [req.user._id, other._id], $size: 2 } });
+    if (!chat) chat = await Chat.create({ chatType: "direct", participants: [req.user._id, other._id], participantUids: [req.user.firebaseUid || req.user.id, other.firebaseUid || other.id] });
     return res.json({ item: { id: chat.id, chatId: chat.id, participants: chat.participantUids, lastMessage: chat.lastMessage, updatedAt: chat.updatedAt } });
   } catch (e) { next(e); }
 });
