@@ -219,12 +219,22 @@ class CallController(
     }
 
     fun setCameraEnabled(enabled: Boolean) {
-        rtc.setCameraEnabled(enabled)
+        // Keep call state unchanged if the camera cannot be opened (permission revoked,
+        // camera unavailable, or capture initialization failed).
+        try {
+            rtc.setCameraEnabled(enabled)
+        } catch (error: Throwable) {
+            _state.value = _state.value.copy(
+                lastError = error.message ?: "Unable to start the camera"
+            )
+            return
+        }
         // If user turns camera on during a voice call, treat the call as video from this point.
         val newKind = if (enabled && _state.value.kind == CallKind.VOICE) CallKind.VIDEO else _state.value.kind
         _state.value = _state.value.copy(
             cameraEnabled = enabled,
             kind = newKind,
+            lastError = null,
             participants = _state.value.participants.map {
                 if (it.isLocal) it.copy(cameraEnabled = enabled) else it
             }
