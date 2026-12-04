@@ -163,7 +163,11 @@ data class OmniChatDocument(
     val participants: List<String> = emptyList(),
     val lastMessage: String = "",
     val updatedAt: Date? = null,
-    val otherUser: OmniChatPeer? = null
+    val otherUser: OmniChatPeer? = null,
+    val chatType: String = "direct",
+    val groupName: String = "",
+    val groupVisibility: String = "private",
+    val participantCount: Int = 0
 )
 
 data class CallCredentials(
