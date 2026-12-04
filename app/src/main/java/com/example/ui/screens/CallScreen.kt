@@ -55,7 +55,8 @@ internal fun CallScreen(
     peerName: String,
     isVideo: Boolean,
     isIncoming: Boolean,
-    onEnd: () -> Unit
+    onEnd: () -> Unit,
+    onCallEndedWithDuration: ((kind: CallKind, durationSeconds: Int) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val repository = remember(context) { OmniBackendRepository(context) }
@@ -75,8 +76,9 @@ internal fun CallScreen(
     val state = activeController?.state?.collectAsState()?.value ?: com.example.call.CallUiState()
     val localVideo = activeController?.localVideo?.collectAsState()?.value
     val remoteVideo = activeController?.remoteVideo?.collectAsState()?.value
-    val videoMode = isVideo || state.kind == CallKind.VIDEO
-    val showRemoteVideo = videoMode && remoteVideo != null
+    // Treat as video mode if started as video OR user later enabled the camera
+    val videoMode = isVideo || state.kind == CallKind.VIDEO || state.cameraEnabled
+    val showRemoteVideo = videoMode && remoteVideo != null && remoteVideo.enabled()
     var elapsedSeconds by remember { mutableIntStateOf(0) }
     var hasAudioPermission by remember {
         mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
@@ -91,6 +93,14 @@ internal fun CallScreen(
             ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
         if (!hasAudioPermission || (isVideo && !hasCameraPermission)) {
             activeController?.fail("Microphone and camera permissions are required for this call")
+        }
+    }
+    // Separate launcher just for turning camera on during an audio call
+    val cameraOnlyLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        hasCameraPermission = granted ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        if (hasCameraPermission) {
+            activeController?.setCameraEnabled(true)
         }
     }
 
@@ -141,6 +151,9 @@ internal fun CallScreen(
 
     LaunchedEffect(state.status) {
         if (state.status == CallStatus.ENDED) {
+            val duration = elapsedSeconds
+            val finalKind = state.kind
+            onCallEndedWithDuration?.invoke(finalKind, duration)
             delay(500)
             onEnd()
         }
@@ -220,15 +233,25 @@ internal fun CallScreen(
                     }
                 }
             } else {
-                val controlWidth = if (videoMode) 60.dp else 82.dp
+                // Always show camera button so user can turn camera on during an audio call
+                val controlWidth = 60.dp
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
                     CallControl(if (state.micMuted) Icons.Default.MicOff else Icons.Default.Mic, if (state.micMuted) "Unmute" else "Mute", Color(0xFF292434), controlWidth) {
                         activeController?.setMuted(!state.micMuted)
                     }
-                    if (videoMode) {
-                        CallControl(if (state.cameraEnabled) Icons.Default.Videocam else Icons.Default.VideocamOff, if (state.cameraEnabled) "Camera" else "Cam off", Color(0xFF292434), controlWidth) {
+                    CallControl(
+                        if (state.cameraEnabled) Icons.Default.Videocam else Icons.Default.VideocamOff,
+                        if (state.cameraEnabled) "Cam on" else "Cam off",
+                        Color(0xFF292434),
+                        controlWidth
+                    ) {
+                        if (!state.cameraEnabled && !hasCameraPermission) {
+                            cameraOnlyLauncher.launch(Manifest.permission.CAMERA)
+                        } else {
                             activeController?.setCameraEnabled(!state.cameraEnabled)
                         }
+                    }
+                    if (state.cameraEnabled) {
                         CallControl(Icons.Default.Cameraswitch, "Flip", Color(0xFF292434), controlWidth) {
                             activeController?.switchCamera()
                         }
@@ -300,3 +323,5 @@ private fun CallControl(
         Text(label, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1)
     }
 }
+
+private fun VideoTrack.enabled(): Boolean = try { this.enabled() } catch (_: Exception) { true }
