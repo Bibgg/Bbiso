@@ -344,6 +344,17 @@ class OmniBackendRepository(private val context: Context) {
         }
     }
 
+    suspend fun registerFcmToken(token: String): Result<Unit> = try {
+        require(token.isNotBlank() && token.length <= 4096) { "Invalid Firebase notification token" }
+        api.request("/api/devices/fcm-token", "POST", JSONObject().put("token", token).put("platform", "android"))
+        Result.success(Unit)
+    } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
+
+    suspend fun notifyIncomingCall(chatId: String, kind: String, callerName: String): Result<Unit> = try {
+        api.request("/api/calls/notify", "POST", JSONObject().put("chatId", chatId).put("kind", kind).put("callerName", callerName.take(60)))
+        Result.success(Unit)
+    } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
+
     suspend fun createCallCredentials(chatId: String, kind: String): Result<com.example.data.model.CallCredentials> = try {
         require(chatId.matches(Regex("^[a-fA-F0-9]{24}$"))) { "This chat has no valid server chat ID" }
         require(kind in setOf("voice", "video", "group")) { "Unsupported call type" }
