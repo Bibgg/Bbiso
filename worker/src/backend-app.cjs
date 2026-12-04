@@ -853,8 +853,9 @@ app.post("/api/groups", requireAuth, async (req, res, next) => {
     if (!parsed.success) return res.status(400).json({ error: "A group name, visibility and up to 7 invited members are required" });
     const uniqueUids = [...new Set(parsed.data.memberUids)].filter(uid => uid !== (req.user.firebaseUid || req.user.id));
     if (uniqueUids.length !== parsed.data.memberUids.length) return res.status(400).json({ error: "Duplicate or self member IDs are not allowed" });
+    const objectIdUids = uniqueUids.filter(uid => mongoose.isValidObjectId(uid));
     const invited = uniqueUids.length ? await User.find({
-      $or: [{ firebaseUid: { $in: uniqueUids } }, ...(uniqueUids.every(mongoose.isValidObjectId) ? [{ _id: { $in: uniqueUids } }] : [])]
+      $or: [{ firebaseUid: { $in: uniqueUids } }, ...(objectIdUids.length ? [{ _id: { $in: objectIdUids } }] : [])]
     }).select("_id firebaseUid").lean() : [];
     const resolved = new Map();
     for (const user of invited) {
