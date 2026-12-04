@@ -19,6 +19,7 @@ import java.text.SimpleDateFormat
 import java.util.Locale
 
 data class ChatSearchUser(val id: String, val uid: String, val name: String, val handle: String, val avatarUrl: String)
+data class GroupChatResult(val id: String, val name: String, val visibility: String, val participantCount: Int, val inviteCode: String = "")
 data class UserInteractionSets(val likedPostIds: Set<String>, val bookmarkedPostIds: Set<String>)
 
 data class UserRestoreData(
@@ -303,6 +304,47 @@ class OmniBackendRepository(private val context: Context) {
         Result.success(chatId)
     } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
 
+    suspend fun createGroup(name: String, visibility: String, memberUids: List<String>): Result<GroupChatResult> = try {
+        require(name.trim().length in 2..60) { "Group name must be 2–60 characters" }
+        require(visibility == "public" || visibility == "private") { "Choose Public or Private" }
+        require(memberUids.size <= 7) { "A group can have up to 8 people including you" }
+        val body = JSONObject()
+            .put("name", name.trim())
+            .put("visibility", visibility)
+            .put("memberUids", JSONArray(memberUids.distinct()))
+        val item = api.request("/api/groups", "POST", body).optJSONObject("item")
+            ?: throw IllegalStateException("Group server did not return the created group")
+        val id = item.optString("chatId").ifBlank { item.optString("id") }
+        if (!id.matches(Regex("^[a-fA-F0-9]{24}$"))) throw IllegalStateException("Group server returned an invalid ID")
+        Result.success(GroupChatResult(id, item.optString("name"), item.optString("visibility"), item.optInt("participantCount"), item.optString("inviteCode")))
+    } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
+
+    suspend fun discoverPublicGroups(query: String = ""): Result<List<GroupChatResult>> = try {
+        val encoded = java.net.URLEncoder.encode(query.trim(), "UTF-8")
+        val response = api.request("/api/groups/public?q=$encoded")
+        val items = response.optJSONArray("items") ?: JSONArray()
+        Result.success((0 until items.length()).mapNotNull { index ->
+            items.optJSONObject(index)?.let { item ->
+                val id = item.optString("chatId").ifBlank { item.optString("id") }
+                if (id.isBlank()) null else GroupChatResult(id, item.optString("name"), "public", item.optInt("participantCount"))
+            }
+        })
+    } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
+
+    suspend fun joinPublicGroup(groupId: String): Result<String> = try {
+        require(groupId.matches(Regex("^[a-fA-F0-9]{24}$"))) { "Invalid public group ID" }
+        val item = api.request("/api/groups/$groupId/join", "POST").optJSONObject("item")
+            ?: throw IllegalStateException("Group server did not confirm membership")
+        Result.success(item.optString("chatId").ifBlank { item.optString("id") })
+    } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
+
+    suspend fun joinPrivateGroup(inviteCode: String): Result<String> = try {
+        require(inviteCode.trim().length in 12..64) { "Enter a valid private group invite code" }
+        val item = api.request("/api/groups/join-by-invite", "POST", JSONObject().put("inviteCode", inviteCode.trim())).optJSONObject("item")
+            ?: throw IllegalStateException("Group server did not confirm membership")
+        Result.success(item.optString("chatId").ifBlank { item.optString("id") })
+    } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
+
     fun observeUserChats(isForeground: () -> Boolean = { processForeground }): Flow<List<OmniChatDocument>> = flow {
         while (true) {
             if (isForeground()) try {
@@ -323,7 +365,11 @@ class OmniBackendRepository(private val context: Context) {
                             participants = item.optJSONArray("participants").strings(),
                             lastMessage = item.optString("lastMessage"),
                             updatedAt = date(item, "updatedAt"),
-                            otherUser = peer
+                            otherUser = peer,
+                            chatType = item.optString("chatType", "direct"),
+                            groupName = item.optString("groupName"),
+                            groupVisibility = item.optString("groupVisibility", "private"),
+                            participantCount = item.optInt("participantCount", item.optJSONArray("participants")?.length() ?: 0)
                         )
                     }
                 })
