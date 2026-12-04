@@ -976,8 +976,12 @@ app.post("/api/chats/:id/messages", requireAuth, async (req, res, next) => {
     chat.lastMessage = body || "Attachment";
     chat.updatedAt = new Date();
     await chat.save();
-    const recipientId = chat.participants.find(id => String(id) !== String(req.user._id));
-    await createNotification({ recipientId, actor: req.user, type: "message", text: "sent you a message", entityId: chat.id });
+    const recipients = chat.participants.filter(id => String(id) !== String(req.user._id));
+    await Promise.all(recipients.map(recipientId => createNotification({
+      recipientId, actor: req.user, type: "message",
+      text: chat.chatType === "group" ? `sent a message in ${chat.groupName || "your group"}` : "sent you a message",
+      entityId: chat.id
+    })));
     return res.status(201).json({ item: { ...message.toObject(), id: message.id, messageId: message.id, chatId: chat.id } });
   } catch (e) { next(e); }
 });
