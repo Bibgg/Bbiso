@@ -98,7 +98,7 @@ private fun paletteColors(p: BgPalette): List<Color> = when (p) {
     BgPalette.MINT -> listOf(Color(0xFF10B981), Color(0xFF34D399), Color(0xFF22D3EE), Color(0xFF6EE7B7))
 }
 
-data class ChatUiModel(val id: String, val name: String, val avatarUrl: String? = null, val lastMessage: String, val timeLabel: String, val daysLeft: Int, val unread: Int = 0, val isOnline: Boolean = false, val peerUserId: String = "")
+data class ChatUiModel(val id: String, val name: String, val avatarUrl: String? = null, val lastMessage: String, val timeLabel: String, val daysLeft: Int, val unread: Int = 0, val isOnline: Boolean = false, val peerUserId: String = "", val isGroup: Boolean = false, val groupVisibility: String = "private", val participantCount: Int = 0)
 enum class MessagesTab { CHATS, CALLS }
 
 @Composable
@@ -109,17 +109,26 @@ fun MessagesScreen(onClose: () -> Unit, modifier: Modifier = Modifier, incomingC
     val chatDocuments by repository.observeUserChats().collectAsState(initial = emptyList())
     val realChats = remember(chatDocuments) {
         chatDocuments.mapNotNull { document ->
-            val peer = document.otherUser ?: return@mapNotNull null
-            if (document.chatId.isBlank() || peer.uid.isBlank()) return@mapNotNull null
-            ChatUiModel(
-                id = document.chatId,
-                name = peer.name.ifBlank { peer.handle.ifBlank { "Bbiso user" } },
-                avatarUrl = peer.avatarUrl,
-                lastMessage = document.lastMessage,
-                timeLabel = document.updatedAt?.let { java.text.SimpleDateFormat("h:mm a", java.util.Locale.getDefault()).format(it) } ?: "",
-                daysLeft = 0,
-                peerUserId = peer.id
-            )
+            if (document.chatId.isBlank()) return@mapNotNull null
+            if (document.chatType == "group") {
+                ChatUiModel(
+                    id = document.chatId,
+                    name = document.groupName.ifBlank { "Bbiso group" },
+                    lastMessage = document.lastMessage.ifBlank { "Group conversation" },
+                    timeLabel = document.updatedAt?.let { java.text.SimpleDateFormat("h:mm a", java.util.Locale.getDefault()).format(it) } ?: "",
+                    daysLeft = 0, isGroup = true, groupVisibility = document.groupVisibility, participantCount = document.participantCount
+                )
+            } else {
+                val peer = document.otherUser ?: return@mapNotNull null
+                if (peer.uid.isBlank()) return@mapNotNull null
+                ChatUiModel(
+                    id = document.chatId,
+                    name = peer.name.ifBlank { peer.handle.ifBlank { "Bbiso user" } },
+                    avatarUrl = peer.avatarUrl, lastMessage = document.lastMessage,
+                    timeLabel = document.updatedAt?.let { java.text.SimpleDateFormat("h:mm a", java.util.Locale.getDefault()).format(it) } ?: "",
+                    daysLeft = 0, peerUserId = peer.id
+                )
+            }
         }
     }
     var activeTab by remember { mutableStateOf(MessagesTab.CHATS) }
