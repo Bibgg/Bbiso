@@ -63,10 +63,15 @@ class WebRtcClient(
     /** Called when the other person's video track arrives. May be invoked on a WebRTC thread. */
     var onRemoteVideoTrack: ((VideoTrack) -> Unit)? = null
 
-    /** The local camera track, or null for voice-only calls. */
+    /** The local camera track (always prepared so the user can turn camera on mid-call). */
     val localVideoTrack: VideoTrack? get() = videoTrack
 
-    fun createPeer(iceServers: List<PeerConnection.IceServer>, enableVideo: Boolean = true) {
+    /**
+     * Creates the peer connection and local tracks.
+     * Video track is always prepared so an audio call can later enable the camera
+     * without a full renegotiation. Pass [startCameraEnabled]=false for pure voice calls.
+     */
+    fun createPeer(iceServers: List<PeerConnection.IceServer>, startCameraEnabled: Boolean = true) {
         closePeer()
         val config = PeerConnection.RTCConfiguration(iceServers).apply {
             sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
@@ -102,10 +107,15 @@ class WebRtcClient(
         audioTrack = factory.createAudioTrack("bbiso-audio", audioSource).also {
             peer?.addTrack(it, listOf("bbiso-stream"))
         }
-        if (enableVideo) startCamera()
+        // Always prepare the video track so the user can turn the camera on during an audio call.
+        startCamera(enabled = startCameraEnabled)
     }
 
-    private fun startCamera() {
+    private fun startCamera(enabled: Boolean = true) {
+        if (videoTrack != null) {
+            videoTrack?.setEnabled(enabled)
+            return
+        }
         val enumerator = Camera2Enumerator(context)
         val cameraName = enumerator.deviceNames.firstOrNull { enumerator.isFrontFacing(it) }
             ?: enumerator.deviceNames.firstOrNull() ?: return
@@ -116,6 +126,7 @@ class WebRtcClient(
         videoCapturer.initialize(textureHelper, context.applicationContext, videoSource!!.capturerObserver)
         videoCapturer.startCapture(960, 540, 24)
         videoTrack = factory.createVideoTrack("bbiso-video", videoSource).also {
+            it.setEnabled(enabled)
             peer?.addTrack(it, listOf("bbiso-stream"))
         }
     }
@@ -154,8 +165,18 @@ class WebRtcClient(
         if (!remoteDescriptionSet) pendingIceCandidates.add(candidate)
         else peer?.addIceCandidate(candidate)
     }
+
     fun setMicrophoneEnabled(enabled: Boolean) { audioTrack?.setEnabled(enabled) }
-    fun setCameraEnabled(enabled: Boolean) { videoTrack?.setEnabled(enabled) }
+
+    /** Enable/disable local camera. If the track was never started, starts capture. */
+    fun setCameraEnabled(enabled: Boolean) {
+        if (enabled && videoTrack == null) {
+            startCamera(enabled = true)
+        } else {
+            videoTrack?.setEnabled(enabled)
+        }
+    }
+
     fun switchCamera() { capturer?.switchCamera(null) }
 
     private fun sdpObserver(onSuccess: (SessionDescription) -> Unit, onError: (String) -> Unit) =
