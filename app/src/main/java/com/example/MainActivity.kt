@@ -1,6 +1,7 @@
 package com.example
 
 import com.example.data.firebase.OmniBackendRepository
+import androidx.core.content.ContextCompat
 import com.example.ui.viewmodel.ProfileViewModel
 import com.example.ui.screens.EditProfileScreen
 import com.example.ui.screens.UserProfileScreen
@@ -9,6 +10,11 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.collectAsState
 import android.os.Bundle
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import com.google.firebase.messaging.FirebaseMessaging
+import kotlinx.coroutines.tasks.await
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -71,6 +77,9 @@ class MainActivity : ComponentActivity() {
 
     private val viewModel: OmniViewModel by viewModels()
     private val profileViewModel: ProfileViewModel by viewModels()
+    private var incomingCallChatId by mutableStateOf<String?>(null)
+    private var incomingCallKind by mutableStateOf("voice")
+    private var openMessagesFromNotification by mutableStateOf(false)
 
     override fun onStart() {
         super.onStart()
@@ -88,6 +97,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        consumeCallIntent(intent)
+        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this, android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 7301)
         enableEdgeToEdge()
 
         // Launch dynamic welcome experience (Harmonic Chime + Voice Greeting)
@@ -95,6 +106,13 @@ class MainActivity : ComponentActivity() {
         setContent {
             OmniBoxTheme {
                 val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+                val notificationRepository = remember { OmniBackendRepository(this@MainActivity) }
+                LaunchedEffect(uiState.isLoggedIn) {
+                    if (uiState.isLoggedIn) runCatching {
+                        val token = FirebaseMessaging.getInstance().token.await()
+                        notificationRepository.registerFcmToken(token)
+                    }
+                }
                 val snackbarHostState = remember { SnackbarHostState() }
                 var isTubeControlsVisible by remember { mutableStateOf(true) }
                 var activeKPlayerUrl by rememberSaveable { mutableStateOf<String?>(null) }
@@ -130,6 +148,10 @@ class MainActivity : ComponentActivity() {
                 var viewingUid by rememberSaveable { mutableStateOf<String?>(null) }
                 var showPeopleSearch by rememberSaveable { mutableStateOf(false) }
                 var showMessages by rememberSaveable { mutableStateOf(false) }
+                LaunchedEffect(incomingCallChatId, openMessagesFromNotification) {
+                    if (incomingCallChatId != null || openMessagesFromNotification) showMessages = true
+                    openMessagesFromNotification = false
+                }
                 val openUser: (String) -> Unit = { uid -> if (uid.isNotBlank()) viewingUid = uid }
 
                 // Messages overlay back handler
@@ -434,7 +456,7 @@ class MainActivity : ComponentActivity() {
 
                 // Messages / Chat UI (dummy data only)
                 if (showMessages) {
-                    MessagesScreen(onClose = { showMessages = false })
+                    MessagesScreen(onClose = { showMessages = false }, incomingCallChatId = incomingCallChatId, incomingCallKind = incomingCallKind, onIncomingCallHandled = { incomingCallChatId = null; incomingCallKind = "voice" })
                 }
 
                 // Full-screen K Player uses the existing post URL; no upload or copy is performed.
@@ -451,7 +473,25 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    override fun onDestroy() {
-        super.onDestroy()
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        consumeCallIntent(intent)
+    }
+
+    private fun consumeCallIntent(source: Intent?) {
+        when (source?.action) {
+            ACTION_INCOMING_CALL -> { incomingCallChatId = source.getStringExtra(EXTRA_CHAT_ID); incomingCallKind = source.getStringExtra(EXTRA_CALL_KIND) ?: "voice" }
+            ACTION_OPEN_MESSAGES -> openMessagesFromNotification = true
+        }
+    }
+
+    override fun onDestroy() { super.onDestroy() }
+
+    companion object {
+        const val ACTION_INCOMING_CALL = "com.example.bbiso.INCOMING_CALL"
+        const val ACTION_OPEN_MESSAGES = "com.example.bbiso.OPEN_MESSAGES"
+        const val EXTRA_CHAT_ID = "bbiso_chat_id"
+        const val EXTRA_CALL_KIND = "bbiso_call_kind"
     }
 }
