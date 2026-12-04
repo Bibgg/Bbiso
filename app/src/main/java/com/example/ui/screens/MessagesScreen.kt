@@ -529,6 +529,7 @@ private fun GroupHubOverlay(
     var error by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var createdInvite by remember { mutableStateOf("") }
+    var createdGroup by remember { mutableStateOf<com.example.data.firebase.GroupChatResult?>(null) }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(mode, query) {
@@ -586,17 +587,23 @@ private fun GroupHubOverlay(
                         }
                     }
                     if (selectedUsers.isNotEmpty()) Text("${selectedUsers.size}/7 friends selected", color = TextSecondary, fontSize = 12.sp)
-                    if (createdInvite.isNotBlank()) {
-                        Text("Private invite code: $createdInvite", color = Color(0xFF22D3EE), fontWeight = FontWeight.Bold)
+                    if (createdGroup != null) {
+                        Text(if (createdInvite.isNotBlank()) "Private invite code (share only with invited people): $createdInvite" else "Public group created successfully.", color = Color(0xFF22D3EE), fontWeight = FontWeight.Bold)
+                        GroupActionButton("Open group") {
+                            val group = createdGroup!!
+                            onOpenGroup(ChatUiModel(group.id, group.name, lastMessage = "Group created", timeLabel = "", daysLeft = 0, isGroup = true, groupVisibility = group.visibility, participantCount = group.participantCount))
+                        }
                     }
                     GroupActionButton(if (busy) "Creating…" else "Create group") {
                         if (busy) return@GroupActionButton
+                        if (groupName.trim().length !in 2..60) { error = "Enter a group name between 2 and 60 characters"; return@GroupActionButton }
+                        if (selectedUsers.isEmpty()) { error = "Add at least one friend to create a group"; return@GroupActionButton }
                         busy = true; error = ""
                         scope.launch {
                             repository.createGroup(groupName, visibility, selectedUsers.map { it.uid }).fold(
                                 onSuccess = { group ->
                                     createdInvite = group.inviteCode
-                                    onOpenGroup(ChatUiModel(group.id, group.name, lastMessage = "Group created", timeLabel = "", daysLeft = 0, isGroup = true, groupVisibility = group.visibility, participantCount = group.participantCount))
+                                    createdGroup = group
                                 },
                                 onFailure = { error = it.message ?: "Could not create group" }
                             )
