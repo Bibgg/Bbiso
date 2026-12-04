@@ -107,27 +107,47 @@ class WebRtcClient(
         audioTrack = factory.createAudioTrack("bbiso-audio", audioSource).also {
             peer?.addTrack(it, listOf("bbiso-stream"))
         }
-        // Always prepare the video track so the user can turn the camera on during an audio call.
-        startCamera(enabled = startCameraEnabled)
+        // Add a disabled video sender to the SDP before the call starts. This lets a voice
+        // caller enable video later without renegotiation, while avoiding camera access until
+        // Android has explicitly granted CAMERA permission.
+        prepareVideoTrack()
+        if (startCameraEnabled) startCameraCapture()
     }
 
-    private fun startCamera(enabled: Boolean = true) {
-        if (videoTrack != null) {
-            videoTrack?.setEnabled(enabled)
+    private fun prepareVideoTrack() {
+        if (videoTrack != null) return
+        videoSource = factory.createVideoSource(false)
+        videoTrack = factory.createVideoTrack("bbiso-video", videoSource).also {
+            it.setEnabled(false)
+            peer?.addTrack(it, listOf("bbiso-stream"))
+        }
+    }
+
+    /** Starts camera capture only after the caller has granted runtime CAMERA permission. */
+    private fun startCameraCapture() {
+        if (capturer != null) {
+            videoTrack?.setEnabled(true)
             return
         }
         val enumerator = Camera2Enumerator(context)
         val cameraName = enumerator.deviceNames.firstOrNull { enumerator.isFrontFacing(it) }
-            ?: enumerator.deviceNames.firstOrNull() ?: return
-        val videoCapturer = enumerator.createCapturer(cameraName, null) as? CameraVideoCapturer ?: return
-        capturer = videoCapturer
-        textureHelper = SurfaceTextureHelper.create("BbisoCameraCapture", sharedEgl.eglBaseContext)
-        videoSource = factory.createVideoSource(videoCapturer.isScreencast)
-        videoCapturer.initialize(textureHelper, context.applicationContext, videoSource!!.capturerObserver)
-        videoCapturer.startCapture(960, 540, 24)
-        videoTrack = factory.createVideoTrack("bbiso-video", videoSource).also {
-            it.setEnabled(enabled)
-            peer?.addTrack(it, listOf("bbiso-stream"))
+            ?: enumerator.deviceNames.firstOrNull()
+            ?: error("No available camera was found")
+        val videoCapturer = enumerator.createCapturer(cameraName, null) as? CameraVideoCapturer
+            ?: error("Unable to open the selected camera")
+        val source = videoSource ?: error("Video source is not ready")
+        val helper = SurfaceTextureHelper.create("BbisoCameraCapture", sharedEgl.eglBaseContext)
+        try {
+            videoCapturer.initialize(helper, context.applicationContext, source.capturerObserver)
+            videoCapturer.startCapture(960, 540, 24)
+            capturer = videoCapturer
+            textureHelper = helper
+            videoTrack?.setEnabled(true)
+        } catch (error: Throwable) {
+            runCatching { videoCapturer.stopCapture() }
+            videoCapturer.dispose()
+            helper.dispose()
+            throw error
         }
     }
 
