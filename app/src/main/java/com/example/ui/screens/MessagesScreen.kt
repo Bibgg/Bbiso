@@ -102,7 +102,7 @@ data class ChatUiModel(val id: String, val name: String, val avatarUrl: String? 
 enum class MessagesTab { CHATS, CALLS }
 
 @Composable
-fun MessagesScreen(onClose: () -> Unit, modifier: Modifier = Modifier) {
+fun MessagesScreen(onClose: () -> Unit, modifier: Modifier = Modifier, incomingCallChatId: String? = null, incomingCallKind: String = "voice", onIncomingCallHandled: () -> Unit = {}) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val repository = remember(context) { com.example.data.firebase.OmniBackendRepository(context) }
     val chatPhotoUploader = remember(context) { com.example.data.firebase.CloudinaryUploadRepository(context) }
@@ -135,6 +135,16 @@ fun MessagesScreen(onClose: () -> Unit, modifier: Modifier = Modifier) {
     val saveableStateHolder = rememberSaveableStateHolder()
     val messagesByChat = remember { mutableStateMapOf<String, SnapshotStateList<ChatMessageUiModel>>() }
     val mainScope = rememberCoroutineScope()
+
+    LaunchedEffect(incomingCallChatId, realChats) {
+        val requestedChatId = incomingCallChatId ?: return@LaunchedEffect
+        val incomingChat = realChats.firstOrNull { it.id == requestedChatId } ?: return@LaunchedEffect
+        openChat = null
+        isIncomingCall = true
+        isVideoCall = incomingCallKind == "video"
+        inCallWith = incomingChat
+        onIncomingCallHandled()
+    }
 
     // Foreground MVP incoming-call monitor: each recent real chat has a short-lived,
     // authenticated signaling socket. This is not a substitute for FCM/background delivery.
