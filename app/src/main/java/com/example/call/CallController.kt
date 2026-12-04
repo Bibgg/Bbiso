@@ -30,7 +30,7 @@ class CallController(
     private var audioFocusRequest: AudioFocusRequest? = null
     val state: StateFlow<CallUiState> = _state.asStateFlow()
 
-    /** Our own camera preview track (null on voice calls or while the camera is unavailable). */
+    /** Our own camera preview track (always prepared so camera can be turned on mid-call). */
     val localVideo: StateFlow<VideoTrack?> = _localVideo.asStateFlow()
 
     /** The other person's live video track (null until it arrives). */
@@ -54,7 +54,10 @@ class CallController(
 
     private fun createPeerConnection(extraServers: List<PeerConnection.IceServer> = emptyList()) {
         _remoteVideo.value = null
-        rtc.createPeer(buildIceServers(extraServers), enableVideo = _state.value.kind != CallKind.VOICE)
+        // Always prepare the video track. For pure voice we start with it disabled so the user
+        // can later turn the camera on without renegotiating.
+        val startCamera = _state.value.kind != CallKind.VOICE || _state.value.cameraEnabled
+        rtc.createPeer(buildIceServers(extraServers), startCameraEnabled = startCamera)
         peerCreated = true
         _localVideo.value = rtc.localVideoTrack
     }
@@ -131,10 +134,14 @@ class CallController(
         localDescriptionReady = false
         outgoingIceQueue.clear()
         acquireCallAudioFocus()
+        val cameraOn = kind != CallKind.VOICE
         _state.value = CallUiState(
-            callId = roomId, kind = kind, status = CallStatus.OUTGOING,
+            callId = roomId,
+            kind = kind,
+            status = CallStatus.OUTGOING,
+            cameraEnabled = cameraOn,
             participants = listOf(
-                CallParticipant(localUserId, "You", isLocal = true),
+                CallParticipant(localUserId, "You", isLocal = true, cameraEnabled = cameraOn),
                 CallParticipant(peerUserId, peerName)
             )
         )
@@ -151,12 +158,14 @@ class CallController(
         localDescriptionReady = false
         outgoingIceQueue.clear()
         acquireCallAudioFocus()
+        val cameraOn = kind != CallKind.VOICE
         _state.value = CallUiState(
             callId = roomId,
             kind = kind,
             status = CallStatus.INCOMING,
+            cameraEnabled = cameraOn,
             participants = listOf(
-                CallParticipant(localUserId, "You", isLocal = true),
+                CallParticipant(localUserId, "You", isLocal = true, cameraEnabled = cameraOn),
                 CallParticipant(peerUserId, peerName)
             )
         )
@@ -211,8 +220,18 @@ class CallController(
 
     fun setCameraEnabled(enabled: Boolean) {
         rtc.setCameraEnabled(enabled)
-        _state.value = _state.value.copy(cameraEnabled = enabled)
+        // If user turns camera on during a voice call, treat the call as video from this point.
+        val newKind = if (enabled && _state.value.kind == CallKind.VOICE) CallKind.VIDEO else _state.value.kind
+        _state.value = _state.value.copy(
+            cameraEnabled = enabled,
+            kind = newKind,
+            participants = _state.value.participants.map {
+                if (it.isLocal) it.copy(cameraEnabled = enabled) else it
+            }
+        )
         signaling.send("participant-state", JSONObject().put("cameraEnabled", enabled))
+        if (enabled) setAudioRoute(AudioRoute.SPEAKER)
+        _localVideo.value = rtc.localVideoTrack
     }
 
     fun switchCamera() { rtc.switchCamera(); _state.value = _state.value.copy(frontCamera = !_state.value.frontCamera) }
