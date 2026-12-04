@@ -483,7 +483,7 @@ private fun ChatListItem(chat: ChatUiModel, onClick: () -> Unit) {
             }
             Spacer(Modifier.height(2.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(chat.lastMessage, color = TextSecondary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                Text(if (chat.isGroup) "${if (chat.groupVisibility == "public") "Public" else "Private"} group • ${chat.participantCount} members" else chat.lastMessage, color = TextSecondary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 if (chat.unread > 0) Box(Modifier.clip(CircleShape).background(theme.nameColor).padding(horizontal = 7.dp, vertical = 2.dp), contentAlignment = Alignment.Center) {
                     Text(chat.unread.toString(), color = OledBlack, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
@@ -534,13 +534,13 @@ private fun GroupHubOverlay(
 
     LaunchedEffect(mode, query) {
         val term = query.trim()
-        if (term.isBlank()) {
+        if (term.isBlank() && mode != "public") {
             users = emptyList()
             groups = emptyList()
             return@LaunchedEffect
         }
         delay(300)
-        if (mode == "create") {
+        if (mode == "create" && term.isNotBlank()) {
             repository.searchChatUsers(term).fold({ users = it }, { error = it.message ?: "Could not search users" })
         } else if (mode == "public") {
             repository.discoverPublicGroups(term).fold({ groups = it }, { error = it.message ?: "Could not find groups" })
