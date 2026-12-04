@@ -9,6 +9,7 @@ const { createUploadTicket } = require("./backend-cloudinary-upload.cjs");
 
 let runtimeEnv = { CORS_ORIGIN: "*" };
 let mongoConnectPromise = null;
+let fcmAccessTokenCache = null;
 mongoose.connection.on("disconnected", () => {
   mongoConnectPromise = null;
 });
@@ -88,6 +89,7 @@ const userSchema = new mongoose.Schema({
   dob: { type: String, default: "", maxlength: 32 },
   phoneNumber: { type: String, default: "", maxlength: 32 },
   privateAccount: { type: Boolean, default: false },
+  fcmTokens: [{ token: { type: String, required: true }, platform: { type: String, default: "android" }, updatedAt: { type: Date, default: Date.now } }],
   createdAt: { type: Date, default: Date.now },
   updatedAt: { type: Date, default: Date.now }
 });
@@ -318,6 +320,75 @@ app.post("/api/auth/google", firebaseAuth, async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
+
+async function getFirebaseMessagingAccessToken() {
+  if (!runtimeEnv.FIREBASE_SERVICE_ACCOUNT_JSON) return null;
+  if (fcmAccessTokenCache && fcmAccessTokenCache.expiresAt > Date.now() + 60_000) return fcmAccessTokenCache.token;
+  const account = JSON.parse(runtimeEnv.FIREBASE_SERVICE_ACCOUNT_JSON);
+  if (!account.client_email || !account.private_key || !account.project_id) throw new Error("Firebase service account JSON is incomplete");
+  if (runtimeEnv.FIREBASE_PROJECT_ID && account.project_id !== runtimeEnv.FIREBASE_PROJECT_ID) throw new Error("Firebase service account belongs to a different Firebase project");
+  const now = Math.floor(Date.now() / 1000);
+  const encode = value => Buffer.from(value).toString("base64url");
+  const unsigned = encode(JSON.stringify({ alg: "RS256", typ: "JWT" })) + "." + encode({
+    iss: account.client_email, scope: "https://www.googleapis.com/auth/firebase.messaging",
+    aud: "https://oauth2.googleapis.com/token", iat: now, exp: now + 3600
+  } instanceof Object ? JSON.stringify({
+    iss: account.client_email, scope: "https://www.googleapis.com/auth/firebase.messaging",
+    aud: "https://oauth2.googleapis.com/token", iat: now, exp: now + 3600
+  }) : "");
+  const pem = account.private_key.replace(/-----BEGIN PRIVATE KEY-----|-----END PRIVATE KEY-----|\s/g, "");
+  const key = await globalThis.crypto.subtle.importKey("pkcs8", Uint8Array.from(Buffer.from(pem, "base64")), { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["sign"]);
+  const signature = await globalThis.crypto.subtle.sign("RSASSA-PKCS1-v1_5", key, new TextEncoder().encode(unsigned));
+  const response = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion: unsigned + "." + Buffer.from(signature).toString("base64url") })
+  });
+  const payload = await response.json();
+  if (!response.ok || !payload.access_token) throw new Error("Firebase OAuth token request failed: " + (payload.error_description || payload.error || response.status));
+  fcmAccessTokenCache = { token: payload.access_token, expiresAt: Date.now() + Number(payload.expires_in || 3600) * 1000 };
+  return fcmAccessTokenCache.token;
+}
+
+async function sendFirebaseIncomingCall(token, data) {
+  const accessToken = await getFirebaseMessagingAccessToken();
+  if (!accessToken) return false;
+  const account = JSON.parse(runtimeEnv.FIREBASE_SERVICE_ACCOUNT_JSON);
+  const response = await fetch("https://fcm.googleapis.com/v1/projects/" + encodeURIComponent(account.project_id) + "/messages:send", {
+    method: "POST", headers: { authorization: "Bearer " + accessToken, "content-type": "application/json" },
+    body: JSON.stringify({ message: { token, data: Object.fromEntries(Object.entries(data).map(([key, value]) => [key, String(value ?? "")])), android: { priority: "HIGH", ttl: "60s" } } })
+  });
+  if (response.status === 404 || response.status === 400) return false;
+  if (!response.ok) throw new Error("Firebase Cloud Messaging send failed: " + response.status + " " + (await response.text()).slice(0, 300));
+  return true;
+}
+
+app.post("/api/devices/fcm-token", requireAuth, async (req, res, next) => {
+  try {
+    const parsed = z.object({ token: z.string().trim().min(20).max(4096), platform: z.enum(["android"]).default("android") }).strict().safeParse(req.body || {});
+    if (!parsed.success) return res.status(400).json({ error: "A valid FCM token is required" });
+    await User.updateOne({ _id: req.user._id }, { $pull: { fcmTokens: { token: parsed.data.token } } });
+    await User.updateOne({ _id: req.user._id }, { $push: { fcmTokens: { $each: [{ token: parsed.data.token, platform: parsed.data.platform, updatedAt: new Date() }], $slice: -5 } } });
+    return res.json({ registered: true });
+  } catch (error) { return next(error); }
+});
+
+app.post("/api/calls/notify", requireAuth, async (req, res, next) => {
+  try {
+    const parsed = z.object({ chatId: z.string().regex(/^[a-f0-9]{24}$/i), kind: z.enum(["voice", "video"]), callerName: z.string().max(60).optional().default("") }).strict().safeParse(req.body || {});
+    if (!parsed.success) return res.status(400).json({ error: "A valid chat and call type are required" });
+    const chat = await Chat.findOne({ _id: parsed.data.chatId, participants: req.user._id }).select("participants").lean();
+    if (!chat) return res.status(404).json({ error: "Chat not found or you are not a participant" });
+    const recipients = (chat.participants || []).filter(id => String(id) !== String(req.user._id));
+    const users = await User.find({ _id: { $in: recipients } }).select("name fcmTokens").lean();
+    let sent = 0;
+    for (const user of users) for (const device of user.fcmTokens || []) {
+      try {
+        if (await sendFirebaseIncomingCall(device.token, { type: "incoming_call", chatId: String(chat._id), kind: parsed.data.kind, callerName: req.user.name || parsed.data.callerName || "Bbiso user", callerAvatarUrl: req.user.avatarUrl || "" })) sent++;
+      } catch (error) { console.error("Incoming-call push delivery failed:", error.message); }
+    }
+    return res.json({ sent, configured: Boolean(runtimeEnv.FIREBASE_SERVICE_ACCOUNT_JSON) });
+  } catch (error) { return next(error); }
+});
 
 // Short-lived call token bound to a real MongoDB chat and its actual participants.
 app.post("/api/calls/token", requireAuth, async (req, res, next) => {
@@ -973,6 +1044,7 @@ function configureEnv(env) {
     MONGO_URI: env.MONGODB_URI || "",
     JWT_SECRET: env.JWT_SECRET || "",
     FIREBASE_PROJECT_ID: env.FIREBASE_PROJECT_ID || "",
+    FIREBASE_SERVICE_ACCOUNT_JSON: env.FIREBASE_SERVICE_ACCOUNT_JSON || "",
     CLOUDINARY_CLOUD_NAME: env.CLOUDINARY_CLOUD_NAME || "",
     CLOUDINARY_API_KEY: env.CLOUDINARY_API_KEY || "",
     CLOUDINARY_API_SECRET: env.CLOUDINARY_API_SECRET || "",
