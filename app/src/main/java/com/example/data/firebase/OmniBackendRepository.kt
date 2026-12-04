@@ -319,6 +319,24 @@ class OmniBackendRepository(private val context: Context) {
         Result.success(GroupChatResult(id, item.optString("name"), item.optString("visibility"), item.optInt("participantCount"), item.optString("inviteCode")))
     } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
 
+    suspend fun convertChatToGroup(chatId: String, name: String, visibility: String, memberUids: List<String>): Result<GroupChatResult> = try {
+        require(chatId.matches(Regex("^[a-fA-F0-9]{24}$"))) { "Invalid chat ID" }
+        require(name.trim().length in 2..60) { "Group name must be 2–60 characters" }
+        require(visibility == "public" || visibility == "private") { "Choose Public or Private" }
+        val body = JSONObject().put("name", name.trim()).put("visibility", visibility).put("memberUids", JSONArray(memberUids.distinct()))
+        val item = api.request("/api/chats/$chatId/convert-to-group", "POST", body).optJSONObject("item")
+            ?: throw IllegalStateException("Server did not convert the conversation to a group")
+        Result.success(GroupChatResult(item.optString("chatId"), item.optString("name"), item.optString("visibility"), item.optInt("participantCount"), item.optString("inviteCode")))
+    } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
+
+    suspend fun addGroupMembers(groupId: String, memberUids: List<String>): Result<GroupChatResult> = try {
+        require(groupId.matches(Regex("^[a-fA-F0-9]{24}$"))) { "Invalid group ID" }
+        require(memberUids.isNotEmpty() && memberUids.size <= 7) { "Select 1–7 people to add" }
+        val item = api.request("/api/groups/$groupId/members", "POST", JSONObject().put("memberUids", JSONArray(memberUids.distinct()))).optJSONObject("item")
+            ?: throw IllegalStateException("Server did not add the group members")
+        Result.success(GroupChatResult(item.optString("chatId"), item.optString("name"), item.optString("visibility"), item.optInt("participantCount")))
+    } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
+
     suspend fun discoverPublicGroups(query: String = ""): Result<List<GroupChatResult>> = try {
         val encoded = java.net.URLEncoder.encode(query.trim(), "UTF-8")
         val response = api.request("/api/groups/public?q=$encoded")
