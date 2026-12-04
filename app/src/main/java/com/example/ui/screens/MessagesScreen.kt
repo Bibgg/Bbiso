@@ -513,6 +513,162 @@ private fun ActiveCallScreen(peer: ChatUiModel, isVideo: Boolean, isIncoming: Bo
 
 
 @Composable
+private fun GroupHubOverlay(
+    repository: com.example.data.firebase.OmniBackendRepository,
+    onClose: () -> Unit,
+    onOpenGroup: (ChatUiModel) -> Unit
+) {
+    var mode by remember { mutableStateOf("create") }
+    var groupName by remember { mutableStateOf("") }
+    var visibility by remember { mutableStateOf("public") }
+    var query by remember { mutableStateOf("") }
+    var inviteCode by remember { mutableStateOf("") }
+    var users by remember { mutableStateOf(emptyList<com.example.data.firebase.ChatSearchUser>()) }
+    var groups by remember { mutableStateOf(emptyList<com.example.data.firebase.GroupChatResult>()) }
+    val selectedUsers = remember { mutableStateListOf<com.example.data.firebase.ChatSearchUser>() }
+    var error by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var createdInvite by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(mode, query) {
+        val term = query.trim()
+        if (term.isBlank()) {
+            users = emptyList()
+            groups = emptyList()
+            return@LaunchedEffect
+        }
+        delay(300)
+        if (mode == "create") {
+            repository.searchChatUsers(term).fold({ users = it }, { error = it.message ?: "Could not search users" })
+        } else if (mode == "public") {
+            repository.discoverPublicGroups(term).fold({ groups = it }, { error = it.message ?: "Could not find groups" })
+        }
+    }
+
+    Box(Modifier.fillMaxSize().background(Color(0xF90B0B0F))) {
+        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Groups", color = TextPrimary, fontSize = 21.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Text("Close", color = TextSecondary, modifier = Modifier.clickable { onClose() }.padding(10.dp))
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TabPill("Create", mode == "create") { mode = "create"; query = ""; error = "" }
+                TabPill("Explore", mode == "public") { mode = "public"; query = ""; error = "" }
+                TabPill("Private invite", mode == "private") { mode = "private"; query = ""; error = "" }
+            }
+            Spacer(Modifier.height(14.dp))
+            when (mode) {
+                "create" -> {
+                    Text("Create a group", color = TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(8.dp))
+                    GroupTextInput(groupName, { groupName = it }, "Group name")
+                    Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TabPill("Public", visibility == "public") { visibility = "public" }
+                        TabPill("Private", visibility == "private") { visibility = "private" }
+                    }
+                    Text(if (visibility == "public") "Anyone can discover and join this group." else "Only people with your invite code can join.", color = TextSecondary, fontSize = 12.sp, modifier = Modifier.padding(vertical = 8.dp))
+                    GroupTextInput(query, { query = it; error = "" }, "Search friends to add (optional)")
+                    LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        items(users, key = { it.id }) { user ->
+                            val selected = selectedUsers.any { it.id == user.id }
+                            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(CardCharcoal).clickable {
+                                if (selected) selectedUsers.removeAll { it.id == user.id }
+                                else if (selectedUsers.size < 7) selectedUsers.add(user)
+                            }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(user.name, color = TextPrimary, fontWeight = FontWeight.SemiBold)
+                                    Text("@${user.handle}", color = TextSecondary, fontSize = 12.sp)
+                                }
+                                Text(if (selected) "Added ✓" else "＋ Add", color = AccentPurple, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                    if (selectedUsers.isNotEmpty()) Text("${selectedUsers.size}/7 friends selected", color = TextSecondary, fontSize = 12.sp)
+                    if (createdInvite.isNotBlank()) {
+                        Text("Private invite code: $createdInvite", color = Color(0xFF22D3EE), fontWeight = FontWeight.Bold)
+                    }
+                    GroupActionButton(if (busy) "Creating…" else "Create group") {
+                        if (busy) return@GroupActionButton
+                        busy = true; error = ""
+                        scope.launch {
+                            repository.createGroup(groupName, visibility, selectedUsers.map { it.uid }).fold(
+                                onSuccess = { group ->
+                                    createdInvite = group.inviteCode
+                                    onOpenGroup(ChatUiModel(group.id, group.name, lastMessage = "Group created", timeLabel = "", daysLeft = 0, isGroup = true, groupVisibility = group.visibility, participantCount = group.participantCount))
+                                },
+                                onFailure = { error = it.message ?: "Could not create group" }
+                            )
+                            busy = false
+                        }
+                    }
+                }
+                "public" -> {
+                    Text("Discover public groups", color = TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(8.dp))
+                    GroupTextInput(query, { query = it; error = "" }, "Search public groups")
+                    LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                        items(groups, key = { it.id }) { group ->
+                            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(CardCharcoal).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(group.name, color = TextPrimary, fontWeight = FontWeight.SemiBold)
+                                    Text("${group.participantCount} members • Public", color = TextSecondary, fontSize = 12.sp)
+                                }
+                                Text("Join", color = AccentPurple, fontWeight = FontWeight.Bold, modifier = Modifier.clickable(enabled = !busy) {
+                                    busy = true
+                                    scope.launch {
+                                        repository.joinPublicGroup(group.id).fold(
+                                            onSuccess = { onOpenGroup(ChatUiModel(group.id, group.name, lastMessage = "Joined public group", timeLabel = "", daysLeft = 0, isGroup = true, groupVisibility = "public", participantCount = group.participantCount + 1)) },
+                                            onFailure = { error = it.message ?: "Could not join group" }
+                                        )
+                                        busy = false
+                                    }
+                                }.padding(8.dp))
+                            }
+                        }
+                    }
+                }
+                else -> {
+                    Text("Join a private group", color = TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(8.dp))
+                    Text("Enter the invite code shared by a group member.", color = TextSecondary, fontSize = 13.sp)
+                    Spacer(Modifier.height(12.dp))
+                    GroupTextInput(inviteCode, { inviteCode = it; error = "" }, "Private group invite code")
+                    GroupActionButton(if (busy) "Joining…" else "Join private group") {
+                        if (busy) return@GroupActionButton
+                        busy = true; error = ""
+                        scope.launch {
+                            repository.joinPrivateGroup(inviteCode).fold(
+                                onSuccess = { onOpenGroup(ChatUiModel(it, "Private group", lastMessage = "Joined private group", timeLabel = "", daysLeft = 0, isGroup = true, groupVisibility = "private")) },
+                                onFailure = { error = it.message ?: "Could not join private group" }
+                            )
+                            busy = false
+                        }
+                    }
+                }
+            }
+            if (error.isNotBlank()) Text(error, color = Color(0xFFFF8C8C), fontSize = 12.sp, modifier = Modifier.padding(vertical = 8.dp))
+        }
+    }
+}
+
+@Composable
+private fun GroupTextInput(value: String, onValueChange: (String) -> Unit, hint: String) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(CardCharcoal).border(1.dp, DarkBorder, RoundedCornerShape(18.dp)).padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        BasicTextField(value = value, onValueChange = onValueChange, singleLine = true,
+            textStyle = TextStyle(color = TextPrimary, fontSize = 14.sp), cursorBrush = SolidColor(AccentPurple),
+            modifier = Modifier.fillMaxWidth(), decorationBox = { inner -> if (value.isEmpty()) Text(hint, color = TextMuted, fontSize = 13.sp); inner() })
+    }
+}
+
+@Composable
+private fun GroupActionButton(label: String, onClick: () -> Unit) {
+    Text(label, color = OledBlack, fontWeight = FontWeight.Bold,
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(AccentPurple).clickable { onClick() }.padding(horizontal = 18.dp, vertical = 13.dp))
+}
+
+@Composable
 private fun NewChatOverlay(
     repository: com.example.data.firebase.OmniBackendRepository,
     onClose: () -> Unit,
