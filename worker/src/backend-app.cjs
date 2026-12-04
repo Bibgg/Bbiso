@@ -848,9 +848,9 @@ app.post("/api/groups", requireAuth, async (req, res, next) => {
     const parsed = z.object({
       name: z.string().trim().min(2).max(60),
       visibility: z.enum(["public", "private"]),
-      memberUids: z.array(z.string().min(1).max(128)).max(7).default([])
+      memberUids: z.array(z.string().min(1).max(128)).min(1).max(7)
     }).strict().safeParse(req.body || {});
-    if (!parsed.success) return res.status(400).json({ error: "A group name, visibility and up to 7 invited members are required" });
+    if (!parsed.success) return res.status(400).json({ error: "A group name, visibility and at least 1 invited member are required" });
     const uniqueUids = [...new Set(parsed.data.memberUids)].filter(uid => uid !== (req.user.firebaseUid || req.user.id));
     if (uniqueUids.length !== parsed.data.memberUids.length) return res.status(400).json({ error: "Duplicate or self member IDs are not allowed" });
     const objectIdUids = uniqueUids.filter(uid => mongoose.isValidObjectId(uid));
