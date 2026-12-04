@@ -626,7 +626,7 @@ private fun GroupHubOverlay(
                                     busy = true
                                     scope.launch {
                                         repository.joinPublicGroup(group.id).fold(
-                                            onSuccess = { onOpenGroup(ChatUiModel(group.id, group.name, lastMessage = "Joined public group", timeLabel = "", daysLeft = 0, isGroup = true, groupVisibility = "public", participantCount = group.participantCount + 1)) },
+                                            onSuccess = { joined -> onOpenGroup(ChatUiModel(joined.id, joined.name, lastMessage = "Joined public group", timeLabel = "", daysLeft = 0, isGroup = true, groupVisibility = joined.visibility, participantCount = joined.participantCount)) },
                                             onFailure = { error = it.message ?: "Could not join group" }
                                         )
                                         busy = false
@@ -647,7 +647,7 @@ private fun GroupHubOverlay(
                         busy = true; error = ""
                         scope.launch {
                             repository.joinPrivateGroup(inviteCode).fold(
-                                onSuccess = { onOpenGroup(ChatUiModel(it, "Private group", lastMessage = "Joined private group", timeLabel = "", daysLeft = 0, isGroup = true, groupVisibility = "private")) },
+                                onSuccess = { joined -> onOpenGroup(ChatUiModel(joined.id, joined.name, lastMessage = "Joined private group", timeLabel = "", daysLeft = 0, isGroup = true, groupVisibility = joined.visibility, participantCount = joined.participantCount)) },
                                 onFailure = { error = it.message ?: "Could not join private group" }
                             )
                             busy = false
