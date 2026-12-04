@@ -331,18 +331,18 @@ class OmniBackendRepository(private val context: Context) {
         })
     } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
 
-    suspend fun joinPublicGroup(groupId: String): Result<String> = try {
+    suspend fun joinPublicGroup(groupId: String): Result<GroupChatResult> = try {
         require(groupId.matches(Regex("^[a-fA-F0-9]{24}$"))) { "Invalid public group ID" }
         val item = api.request("/api/groups/$groupId/join", "POST").optJSONObject("item")
             ?: throw IllegalStateException("Group server did not confirm membership")
-        Result.success(item.optString("chatId").ifBlank { item.optString("id") })
+        Result.success(GroupChatResult(item.optString("chatId").ifBlank { item.optString("id") }, item.optString("name"), item.optString("visibility", "public"), item.optInt("participantCount")))
     } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
 
-    suspend fun joinPrivateGroup(inviteCode: String): Result<String> = try {
+    suspend fun joinPrivateGroup(inviteCode: String): Result<GroupChatResult> = try {
         require(inviteCode.trim().length in 12..64) { "Enter a valid private group invite code" }
         val item = api.request("/api/groups/join-by-invite", "POST", JSONObject().put("inviteCode", inviteCode.trim())).optJSONObject("item")
             ?: throw IllegalStateException("Group server did not confirm membership")
-        Result.success(item.optString("chatId").ifBlank { item.optString("id") })
+        Result.success(GroupChatResult(item.optString("chatId").ifBlank { item.optString("id") }, item.optString("name"), item.optString("visibility", "private"), item.optInt("participantCount")))
     } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
 
     fun observeUserChats(isForeground: () -> Boolean = { processForeground }): Flow<List<OmniChatDocument>> = flow {
