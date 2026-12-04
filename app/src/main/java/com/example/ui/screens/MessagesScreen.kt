@@ -141,6 +141,7 @@ fun MessagesScreen(onClose: () -> Unit, modifier: Modifier = Modifier, incomingC
     var palette by remember { mutableStateOf(BgPalette.AURORA) }
     var showBgPicker by remember { mutableStateOf(false) }
     var showNewChat by remember { mutableStateOf(false) }
+    var showGroupHub by remember { mutableStateOf(false) }
     val saveableStateHolder = rememberSaveableStateHolder()
     val messagesByChat = remember { mutableStateMapOf<String, SnapshotStateList<ChatMessageUiModel>>() }
     val mainScope = rememberCoroutineScope()
@@ -234,13 +235,14 @@ fun MessagesScreen(onClose: () -> Unit, modifier: Modifier = Modifier, incomingC
                 }
             }
             else -> MessagesInbox(activeTab, { activeTab = it }, searchQuery, { searchQuery = it }, onClose,
-                { openChat = it }, { chat, video -> isVideoCall = video; inCallWith = chat }, animType, palette, { showBgPicker = true }, realChats, { showNewChat = true })
+                { openChat = it }, { chat, video -> isVideoCall = video; inCallWith = chat }, animType, palette, { showBgPicker = true }, realChats, { showNewChat = true }, { showGroupHub = true })
         }
         if (showNewChat) NewChatOverlay(
             repository = repository,
             onClose = { showNewChat = false },
             onOpenChat = { chat -> openChat = chat; showNewChat = false }
         )
+        if (showGroupHub) GroupHubOverlay(repository, { showGroupHub = false }) { group -> openChat = group; showGroupHub = false }
         if (showBgPicker) BgStylePicker(animType, palette, { animType = it }, { palette = it }) { showBgPicker = false }
     }
 }
@@ -382,7 +384,7 @@ private fun MessagesInbox(
     activeTab: MessagesTab, onTabChange: (MessagesTab) -> Unit, searchQuery: String, onSearchChange: (String) -> Unit,
     onClose: () -> Unit, onOpenChat: (ChatUiModel) -> Unit, onStartCall: (ChatUiModel, Boolean) -> Unit,
     animType: BgAnimType, palette: BgPalette, onOpenBgPicker: () -> Unit,
-    chats: List<ChatUiModel>, onStartNewChat: () -> Unit
+    chats: List<ChatUiModel>, onStartNewChat: () -> Unit, onOpenGroups: () -> Unit
 ) {
     Box(Modifier.fillMaxSize()) {
         AnimatedMessagesBackground(animType, palette)
@@ -391,7 +393,9 @@ private fun MessagesInbox(
                 IconButton(onClick = onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = TextPrimary) }
                 Text("Messages", color = TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 Text("New chat", color = AccentPurple, fontSize = 13.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.clip(RoundedCornerShape(18.dp)).clickable { onStartNewChat() }.padding(horizontal = 10.dp, vertical = 8.dp))
+                    modifier = Modifier.clip(RoundedCornerShape(18.dp)).clickable { onStartNewChat() }.padding(horizontal = 8.dp, vertical = 8.dp))
+                Text("Groups", color = Color(0xFF22D3EE), fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.clip(RoundedCornerShape(18.dp)).clickable { onOpenGroups() }.padding(horizontal = 8.dp, vertical = 8.dp))
                 IconButton(onClick = onOpenBgPicker) { Icon(Icons.Default.Palette, "Background style", tint = AccentPurple) }
             }
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(RoundedCornerShape(24.dp)).background(CardCharcoal.copy(alpha = 0.94f))
