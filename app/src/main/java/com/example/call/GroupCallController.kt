@@ -72,9 +72,11 @@ class GroupCallController(
                 val client = WebRtcClient(context, {}, ::onPeerConnectionState)
                 rtc = client
                 client.onRemoteVideoTrackWithMid = { mid, track ->
-                    val ownerId = remoteVideoOwners[mid] ?: return@onRemoteVideoTrackWithMid
-                    scope.launch {
-                        _state.value = _state.value.copy(remoteVideos = _state.value.remoteVideos + (ownerId to track))
+                    val ownerId = remoteVideoOwners[mid]
+                    if (ownerId != null) {
+                        scope.launch {
+                            _state.value = _state.value.copy(remoteVideos = _state.value.remoteVideos + (ownerId to track))
+                        }
                     }
                 }
                 client.createPeer(iceServers, enableVideo = isVideo)
@@ -293,9 +295,5 @@ class GroupCallController(
     fun dispose() {
         if (!closed && session != null) leave()
         else cleanupRtc()
-        scope.launch {
-            delay(300)
-            scope.coroutineContext[Job]?.cancel()
-        }
     }
 }
