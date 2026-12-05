@@ -484,6 +484,7 @@ function publicCallParticipants(room) {
     userId: String(item.userId),
     name: item.name || "Bbiso member",
     avatarUrl: item.avatarUrl || "",
+    sessionId: item.sessionId || "",
     isHost: String(item.userId) === String(room.hostId),
     publishedTracks: (item.publishedTracks || []).map(track => ({
       trackName: track.trackName,
@@ -598,12 +599,20 @@ app.post("/api/calls/sfu/publish", requireAuth, async (req, res, next) => {
     const result = await getRealtimeSfuClient()("POST",
       "/sessions/" + encodeURIComponent(parsed.data.sessionId) + "/tracks/new",
       { sessionDescription: parsed.data.sessionDescription, tracks: parsed.data.tracks });
-    participant.publishedTracks = parsed.data.tracks.map(track => ({ trackName: track.trackName, mid: track.mid }));
+    const trackResults = Array.isArray(result.tracks) ? result.tracks : [];
+    const successfulTrackNames = new Set(trackResults
+      .filter(track => !track.errorCode && !track.errorDescription)
+      .map(track => String(track.trackName || ""))
+      .filter(Boolean));
+    const acceptedTracks = parsed.data.tracks.filter(track => successfulTrackNames.has(track.trackName));
+    if (!acceptedTracks.length) return res.status(502).json({ error: "Cloudflare could not publish any requested media tracks", tracks: trackResults });
+    participant.publishedTracks = acceptedTracks.map(track => ({ trackName: track.trackName, mid: track.mid }));
     room.updatedAt = new Date();
     await room.save();
     return res.json({
       sessionDescription: result.sessionDescription || null,
-      tracks: result.tracks || [],
+      tracks: trackResults,
+      partial: acceptedTracks.length < parsed.data.tracks.length,
       requiresImmediateRenegotiation: Boolean(result.requiresImmediateRenegotiation)
     });
   } catch (error) { return next(error); }
