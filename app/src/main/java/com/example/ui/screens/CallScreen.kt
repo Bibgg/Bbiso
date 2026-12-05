@@ -12,6 +12,7 @@ import androidx.compose.material.icons.filled.Cameraswitch
 import androidx.compose.material.icons.filled.Hearing
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
+import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.VideocamOff
 import androidx.compose.material.icons.filled.VolumeUp
@@ -38,7 +39,9 @@ import android.media.Ringtone
 import android.media.RingtoneManager
 import android.media.ToneGenerator
 import androidx.core.content.ContextCompat
+import com.example.call.ActiveCalls
 import com.example.call.AudioRoute
+import com.example.call.BbisoFirebaseMessagingService
 import com.example.call.CallController
 import com.example.call.CallForegroundService
 import com.example.call.CallKind
@@ -55,6 +58,10 @@ import org.webrtc.SurfaceViewRenderer
 import org.webrtc.VideoTrack
 import java.util.concurrent.TimeUnit
 
+/**
+ * 1-to-1 call. If someone is added during the call (by either person) the call moves to a
+ * group call on a new group chat; this wrapper swaps the screen without leaving the call UI.
+ */
 @Composable
 internal fun CallScreen(
     chatId: String,
@@ -64,10 +71,56 @@ internal fun CallScreen(
     isIncoming: Boolean,
     onEnd: () -> Unit
 ) {
+    var upgradedGroup by remember(chatId) { mutableStateOf<Triple<String, String, Boolean>?>(null) }
+    val group = upgradedGroup
+    if (group != null) {
+        GroupCallScreen(
+            chatId = group.first,
+            groupName = group.second,
+            isVideo = group.third,
+            isIncoming = false,
+            notifyOnStart = false,
+            onEnd = onEnd
+        )
+    } else {
+        DirectCallScreen(
+            chatId = chatId,
+            peerUserId = peerUserId,
+            peerName = peerName,
+            isVideo = isVideo,
+            isIncoming = isIncoming,
+            onEnd = onEnd,
+            onUpgradedToGroup = { groupChatId, groupName, video -> upgradedGroup = Triple(groupChatId, groupName, video) }
+        )
+    }
+}
+
+@Composable
+private fun DirectCallScreen(
+    chatId: String,
+    peerUserId: String,
+    peerName: String,
+    isVideo: Boolean,
+    isIncoming: Boolean,
+    onEnd: () -> Unit,
+    onUpgradedToGroup: (groupChatId: String, groupName: String, video: Boolean) -> Unit
+) {
     val context = LocalContext.current
     val repository = remember(context) { OmniBackendRepository(context) }
+    val scope = rememberCoroutineScope()
     var controller by remember(context, chatId) { mutableStateOf<CallController?>(null) }
     var callInitialized by remember(chatId, peerUserId) { mutableStateOf(false) }
+    var showAddPeople by remember { mutableStateOf(false) }
+    var addPeopleBusy by remember { mutableStateOf(false) }
+    var addPeopleError by remember { mutableStateOf("") }
+
+    // This chat now has a call screen: a push for it must not ring again, and any ringing
+    // notification for it is silenced.
+    DisposableEffect(chatId) {
+        ActiveCalls.enter(chatId)
+        BbisoFirebaseMessagingService.cancelIncoming(context, chatId)
+        onDispose { ActiveCalls.leave(chatId) }
+    }
 
     LaunchedEffect(context, chatId) {
         withContext(Dispatchers.Default) {
@@ -82,6 +135,7 @@ internal fun CallScreen(
     val state = activeController?.state?.collectAsState()?.value ?: com.example.call.CallUiState()
     val localVideo = activeController?.localVideo?.collectAsState()?.value
     val remoteVideo = activeController?.remoteVideo?.collectAsState()?.value
+    val groupUpgrade = activeController?.upgrade?.collectAsState()?.value
     val videoMode = isVideo || state.kind == CallKind.VIDEO
     val showRemoteVideo = videoMode && remoteVideo != null
     var elapsedSeconds by remember { mutableIntStateOf(0) }
@@ -145,6 +199,19 @@ internal fun CallScreen(
                 callInitialized = false
                 ctrl.fail(it.message ?: "Could not authenticate this call")
             }
+    }
+
+    // The user already pressed Accept on the notification or lock screen: answer straight away.
+    LaunchedEffect(state.status, activeController) {
+        if (state.status == CallStatus.INCOMING && ActiveCalls.consumeAutoAccept(chatId)) {
+            activeController?.acceptIncoming()
+        }
+    }
+
+    // The other person added someone: leave this 1-to-1 call and join the group call.
+    LaunchedEffect(groupUpgrade) {
+        val upgrade = groupUpgrade ?: return@LaunchedEffect
+        onUpgradedToGroup(upgrade.chatId, upgrade.name, videoMode)
     }
 
     // Keep the call process active while the app is minimized or the screen is locked.
@@ -270,6 +337,11 @@ internal fun CallScreen(
                     }
                 }
             } else {
+                if (state.status == CallStatus.CONNECTED) {
+                    Row(Modifier.fillMaxWidth().padding(bottom = 18.dp), horizontalArrangement = Arrangement.Center) {
+                        AddPeoplePill { addPeopleError = ""; showAddPeople = true }
+                    }
+                }
                 val controlWidth = if (videoMode) 60.dp else 82.dp
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
                     CallControl(if (state.micMuted) Icons.Default.MicOff else Icons.Default.Mic, if (state.micMuted) "Unmute" else "Mute", Color(0xFF292434), controlWidth) {
@@ -294,6 +366,55 @@ internal fun CallScreen(
                 }
             }
         }
+
+        if (showAddPeople) {
+            AddPeopleToCallSheet(
+                repository = repository,
+                excludeIds = setOf(peerUserId),
+                busy = addPeopleBusy,
+                error = addPeopleError,
+                onDismiss = { if (!addPeopleBusy) showAddPeople = false },
+                onPick = { user ->
+                    if (!addPeopleBusy) {
+                        addPeopleBusy = true
+                        addPeopleError = ""
+                        scope.launch {
+                            val groupName = "$peerName, ${user.name}".take(60)
+                            val created = repository.createGroup(groupName, "private", listOf(peerUserId, user.uid))
+                            val group = created.getOrNull()
+                            if (group == null) {
+                                addPeopleBusy = false
+                                addPeopleError = created.exceptionOrNull()?.message ?: "Could not add this person"
+                                return@launch
+                            }
+                            // 1) Tell the person already on the call to move to the new group call.
+                            activeController?.sendUpgradeToGroup(group.id, group.name)
+                            // 2) Give their phone a moment to switch (so it does not ring), then ring the new person.
+                            delay(1_000)
+                            repository.notifyIncomingCall(group.id, if (videoMode) "video" else "voice", peerName)
+                            addPeopleBusy = false
+                            showAddPeople = false
+                            // 3) Move this phone to the group call too.
+                            onUpgradedToGroup(group.id, group.name, videoMode)
+                        }
+                    }
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun AddPeoplePill(onClick: () -> Unit) {
+    Row(
+        Modifier.clip(CircleShape).background(Color(0xFF292434))
+            .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+            .clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(Icons.Default.PersonAdd, "Add people", tint = Color.White, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(8.dp))
+        Text("Add people", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
     }
 }
 
