@@ -11,6 +11,13 @@ test("Cloudflare Express port includes all existing Bbiso API route groups", () 
     "/health",
     "/api/auth/google",
     "/api/calls/token",
+    "/api/calls/sfu/session",
+    "/api/calls/sfu/participants",
+    "/api/calls/sfu/publish",
+    "/api/calls/sfu/subscribe",
+    "/api/calls/sfu/renegotiate",
+    "/api/calls/sfu/leave",
+    "/api/calls/sfu/end",
     "/api/users/me",
     "/api/users/search",
     "/api/users/:uid",
@@ -60,6 +67,8 @@ test("Cloudflare bindings are mapped to the existing Express environment contrac
   assert.equal(config.JWT_SECRET, "test-secret-with-at-least-32-characters");
   assert.equal(config.FIREBASE_PROJECT_ID, "bbiso-99158");
   assert.equal(config.CLOUDINARY_CLOUD_NAME, "rgsshthg");
+  assert.equal(config.REALTIME_SFU_APP_ID, undefined);
+  assert.equal(config.REALTIME_SFU_BEARER_TOKEN, undefined);
 });
 
 test("chat image uploads receive a user-scoped Cloudinary signature ticket", () => {
