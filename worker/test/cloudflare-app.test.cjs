@@ -61,14 +61,16 @@ test("Cloudflare bindings are mapped to the existing Express environment contrac
     CLOUDINARY_CLOUD_NAME: "rgsshthg",
     CLOUDINARY_API_KEY: "test-key",
     CLOUDINARY_API_SECRET: "test-secret",
+    REALTIME_SFU_APP_ID: "test-app-id",
+    REALTIME_SFU_BEARER_TOKEN: "test-sfu-token",
     CORS_ORIGIN: "*"
   });
   assert.equal(config.MONGO_URI, "mongodb://example.invalid/bbiso");
   assert.equal(config.JWT_SECRET, "test-secret-with-at-least-32-characters");
   assert.equal(config.FIREBASE_PROJECT_ID, "bbiso-99158");
   assert.equal(config.CLOUDINARY_CLOUD_NAME, "rgsshthg");
-  assert.equal(config.REALTIME_SFU_APP_ID, undefined);
-  assert.equal(config.REALTIME_SFU_BEARER_TOKEN, undefined);
+  assert.equal(config.REALTIME_SFU_APP_ID, "test-app-id");
+  assert.equal(config.REALTIME_SFU_BEARER_TOKEN, "test-sfu-token");
 });
 
 test("chat image uploads receive a user-scoped Cloudinary signature ticket", () => {
