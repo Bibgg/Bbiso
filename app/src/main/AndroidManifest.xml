@@ -39,6 +39,16 @@
             </intent-filter>
         </activity>
 
+        <!-- Incoming-call screen shown over the lock screen; the rest of the app stays locked. -->
+        <activity
+            android:name=".call.IncomingCallActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.OmniBox" />
+
+        <receiver android:name=".call.CallActionReceiver" android:exported="false" />
+
         <service android:name=".call.CallForegroundService" android:exported="false" android:foregroundServiceType="microphone|camera" />
         <service android:name=".call.BbisoFirebaseMessagingService" android:exported="false">
             <intent-filter><action android:name="com.google.firebase.MESSAGING_EVENT" /></intent-filter>
