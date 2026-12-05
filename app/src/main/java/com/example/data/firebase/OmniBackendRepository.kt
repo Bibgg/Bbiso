@@ -22,6 +22,44 @@ data class ChatSearchUser(val id: String, val uid: String, val name: String, val
 data class GroupChatResult(val id: String, val name: String, val visibility: String, val participantCount: Int, val inviteCode: String = "")
 data class UserInteractionSets(val likedPostIds: Set<String>, val bookmarkedPostIds: Set<String>)
 
+data class SfuTrackPublication(
+    val mid: String,
+    val sessionId: String,
+    val trackName: String,
+    val errorCode: Int? = null,
+    val errorDescription: String = ""
+)
+data class SfuCallParticipant(
+    val userId: String,
+    val name: String,
+    val avatarUrl: String,
+    val sessionId: String,
+    val isHost: Boolean,
+    val publishedTracks: List<SfuTrackPublication>
+)
+data class GroupCallSession(
+    val chatId: String,
+    val roomId: String,
+    val sessionId: String,
+    val userId: String,
+    val hostId: String,
+    val kind: String,
+    val iceServers: List<String>,
+    val participants: List<SfuCallParticipant>
+)
+data class GroupCallRoster(
+    val roomId: String,
+    val kind: String,
+    val hostId: String,
+    val participants: List<SfuCallParticipant>
+)
+data class SfuNegotiationResult(
+    val sdpType: String,
+    val sdp: String,
+    val tracks: List<SfuTrackPublication>,
+    val partial: Boolean = false
+)
+
 data class UserRestoreData(
     val profile: UserProfile?,
     val posts: List<OmniPostDocument>,
@@ -444,6 +482,144 @@ class OmniBackendRepository(private val context: Context) {
             throw IllegalStateException("Call server returned incomplete or mismatched participant credentials")
         }
         Result.success(credentials)
+    } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
+
+
+    private fun parseSfuParticipants(array: JSONArray?): List<SfuCallParticipant> =
+        if (array == null) emptyList() else (0 until array.length()).mapNotNull { index ->
+            val item = array.optJSONObject(index) ?: return@mapNotNull null
+            val publications = item.optJSONArray("publishedTracks")
+            val tracks = if (publications == null) emptyList() else (0 until publications.length()).mapNotNull { trackIndex ->
+                publications.optJSONObject(trackIndex)?.let { track ->
+                    SfuTrackPublication(track.optString("mid"), item.optString("sessionId"), track.optString("trackName"))
+                }
+            }
+            SfuCallParticipant(
+                userId = item.optString("userId"),
+                name = item.optString("name", "Bbiso member"),
+                avatarUrl = item.optString("avatarUrl"),
+                sessionId = item.optString("sessionId"),
+                isHost = item.optBoolean("isHost"),
+                publishedTracks = tracks
+            ).takeIf { it.userId.isNotBlank() && it.sessionId.isNotBlank() }
+        }
+
+    private fun parseSfuTrackResults(array: JSONArray?): List<SfuTrackPublication> =
+        if (array == null) emptyList() else (0 until array.length()).mapNotNull { index ->
+            array.optJSONObject(index)?.let { item ->
+                SfuTrackPublication(
+                    mid = item.optString("mid"),
+                    sessionId = item.optString("sessionId"),
+                    trackName = item.optString("trackName"),
+                    errorCode = if (item.has("errorCode") && !item.isNull("errorCode")) item.optInt("errorCode") else null,
+                    errorDescription = item.optString("errorDescription")
+                )
+            }
+        }
+
+    suspend fun createGroupCallSession(chatId: String, kind: String): Result<GroupCallSession> = try {
+        require(chatId.matches(Regex("^[a-fA-F0-9]{24}$"))) { "Invalid group chat ID" }
+        require(kind == "voice" || kind == "video") { "Unsupported group call type" }
+        val response = api.request(
+            "/api/calls/sfu/session",
+            "POST",
+            JSONObject().put("chatId", chatId).put("kind", kind)
+        )
+        val sessionId = response.optString("sessionId")
+        val roomId = response.optString("roomId")
+        val userId = response.optString("userId")
+        if (!sessionId.matches(Regex("^[A-Za-z0-9_-]{8,128}$")) ||
+            !roomId.matches(Regex("^[A-Za-z0-9_-]{8,80}$")) || userId.isBlank()) {
+            throw IllegalStateException("Group call server returned incomplete session credentials")
+        }
+        val ice = response.optJSONArray("iceServers")
+        val iceServers = if (ice == null) emptyList() else (0 until ice.length()).mapNotNull { ice.optJSONObject(it)?.optString("urls")?.takeIf(String::isNotBlank) }
+        Result.success(GroupCallSession(
+            chatId = chatId,
+            roomId = roomId,
+            sessionId = sessionId,
+            userId = userId,
+            hostId = response.optString("hostId"),
+            kind = response.optString("kind", kind),
+            iceServers = iceServers,
+            participants = parseSfuParticipants(response.optJSONArray("participants"))
+        ))
+    } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
+
+    suspend fun getGroupCallRoster(chatId: String): Result<GroupCallRoster> = try {
+        require(chatId.matches(Regex("^[a-fA-F0-9]{24}$"))) { "Invalid group chat ID" }
+        val response = api.request("/api/calls/sfu/participants?chatId=$chatId")
+        Result.success(GroupCallRoster(
+            roomId = response.optString("roomId"),
+            kind = response.optString("kind"),
+            hostId = response.optString("hostId"),
+            participants = parseSfuParticipants(response.optJSONArray("participants"))
+        ))
+    } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
+
+    suspend fun publishGroupCallTracks(
+        chatId: String,
+        sessionId: String,
+        sdp: String,
+        tracks: List<Pair<String, String>>
+    ): Result<SfuNegotiationResult> = try {
+        require(sdp.isNotBlank() && sdp.length <= 120000) { "Invalid local SDP offer" }
+        require(tracks.isNotEmpty() && tracks.size <= 2) { "No local media tracks to publish" }
+        val trackArray = JSONArray()
+        tracks.forEach { (mid, name) ->
+            require(name == "audio" || name == "camera") { "Unsupported media track" }
+            trackArray.put(JSONObject().put("location", "local").put("mid", mid).put("trackName", name))
+        }
+        val response = api.request("/api/calls/sfu/publish", "POST", JSONObject()
+            .put("chatId", chatId)
+            .put("sessionId", sessionId)
+            .put("sessionDescription", JSONObject().put("type", "offer").put("sdp", sdp))
+            .put("tracks", trackArray))
+        val description = response.optJSONObject("sessionDescription")
+            ?: throw IllegalStateException("Media server did not return an SDP answer")
+        val answer = description.optString("sdp")
+        if (description.optString("type") != "answer" || answer.isBlank()) throw IllegalStateException("Media server returned an invalid SDP answer")
+        Result.success(SfuNegotiationResult("answer", answer, parseSfuTrackResults(response.optJSONArray("tracks")), response.optBoolean("partial")))
+    } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
+
+    suspend fun subscribeGroupCallTracks(
+        chatId: String,
+        sessionId: String,
+        publications: List<SfuTrackPublication>
+    ): Result<SfuNegotiationResult> = try {
+        require(publications.isNotEmpty() && publications.size <= 14) { "No remote media publications to subscribe" }
+        val trackArray = JSONArray()
+        publications.forEach { publication ->
+            require(publication.sessionId.matches(Regex("^[A-Za-z0-9_-]{8,128}$"))) { "Invalid publisher session" }
+            require(publication.trackName == "audio" || publication.trackName == "camera") { "Unsupported remote media track" }
+            trackArray.put(JSONObject().put("sessionId", publication.sessionId).put("trackName", publication.trackName))
+        }
+        val response = api.request("/api/calls/sfu/subscribe", "POST", JSONObject()
+            .put("chatId", chatId).put("sessionId", sessionId).put("publications", trackArray))
+        val description = response.optJSONObject("sessionDescription")
+            ?: throw IllegalStateException("Media server did not return a subscription offer")
+        val offer = description.optString("sdp")
+        if (description.optString("type") != "offer" || offer.isBlank()) throw IllegalStateException("Media server returned an invalid subscription offer")
+        Result.success(SfuNegotiationResult("offer", offer, parseSfuTrackResults(response.optJSONArray("tracks")), response.optBoolean("partial")))
+    } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
+
+    suspend fun renegotiateGroupCall(chatId: String, sessionId: String, sdp: String): Result<Unit> = try {
+        require(sdp.isNotBlank() && sdp.length <= 120000) { "Invalid local SDP answer" }
+        api.request("/api/calls/sfu/renegotiate", "PUT", JSONObject()
+            .put("chatId", chatId)
+            .put("sessionId", sessionId)
+            .put("sessionDescription", JSONObject().put("type", "answer").put("sdp", sdp)))
+        Result.success(Unit)
+    } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
+
+    suspend fun leaveGroupCall(chatId: String): Result<Unit> = try {
+        api.request("/api/calls/sfu/leave", "POST", JSONObject().put("chatId", chatId))
+        Result.success(Unit)
+    } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
+
+    suspend fun endGroupCallForEveryone(chatId: String): Result<Unit> = try {
+        api.request("/api/calls/sfu/end", "POST", JSONObject().put("chatId", chatId))
+        Result.success(Unit)
     } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
 
     suspend fun sendMessage(chatId: String, text: String, mediaUrl: String = ""): Result<Unit> = try {
