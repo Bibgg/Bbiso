@@ -62,6 +62,8 @@ class WebRtcClient(
 
     /** Called when the other person's video track arrives. May be invoked on a WebRTC thread. */
     var onRemoteVideoTrack: ((VideoTrack) -> Unit)? = null
+    var onRemoteVideoTrackWithMid: ((String, VideoTrack) -> Unit)? = null
+    private var iceGatheringCompleteCallback: (() -> Unit)? = null
 
     /** The local camera track, or null for voice-only calls. */
     val localVideoTrack: VideoTrack? get() = videoTrack
@@ -78,7 +80,13 @@ class WebRtcClient(
             override fun onStandardizedIceConnectionChange(state: PeerConnection.IceConnectionState) = Unit
             override fun onConnectionChange(state: PeerConnection.PeerConnectionState) = onConnectionState(state)
             override fun onIceConnectionReceivingChange(receiving: Boolean) = Unit
-            override fun onIceGatheringChange(state: PeerConnection.IceGatheringState) = Unit
+            override fun onIceGatheringChange(state: PeerConnection.IceGatheringState) {
+                if (state == PeerConnection.IceGatheringState.COMPLETE) {
+                    val callback = iceGatheringCompleteCallback
+                    iceGatheringCompleteCallback = null
+                    callback?.invoke()
+                }
+            }
             override fun onIceCandidate(candidate: IceCandidate) { this@WebRtcClient.onIceCandidate(candidate) }
             override fun onIceCandidatesRemoved(candidates: Array<out IceCandidate>) = Unit
             override fun onAddStream(stream: org.webrtc.MediaStream) = Unit
@@ -88,7 +96,10 @@ class WebRtcClient(
             override fun onAddTrack(receiver: org.webrtc.RtpReceiver, streams: Array<out org.webrtc.MediaStream>) = Unit
             override fun onTrack(transceiver: org.webrtc.RtpTransceiver) {
                 val track = transceiver.receiver.track()
-                if (track is VideoTrack) this@WebRtcClient.onRemoteVideoTrack?.invoke(track)
+                if (track is VideoTrack) {
+                    this@WebRtcClient.onRemoteVideoTrack?.invoke(track)
+                    transceiver.mid?.let { mid -> this@WebRtcClient.onRemoteVideoTrackWithMid?.invoke(mid, track) }
+                }
             }
         }) ?: error("Unable to create WebRTC peer connection")
 
@@ -154,6 +165,30 @@ class WebRtcClient(
         if (!remoteDescriptionSet) pendingIceCandidates.add(candidate)
         else peer?.addIceCandidate(candidate)
     }
+    /** Wait until the local SDP includes gathered ICE candidates before sending it to the SFU. */
+    fun waitForIceGathering(onComplete: () -> Unit) {
+        if (peer?.iceGatheringState() == PeerConnection.IceGatheringState.COMPLETE) {
+            onComplete()
+        } else {
+            iceGatheringCompleteCallback = onComplete
+        }
+    }
+
+    fun localDescription(): SessionDescription? = peer?.localDescription
+
+    /** Maps local WebRTC transceiver mids to the SFU publication names. */
+    fun localTrackMids(): List<Pair<String, String>> =
+        peer?.transceivers.orEmpty().mapNotNull { transceiver ->
+            val track = transceiver.sender.track() ?: return@mapNotNull null
+            val mid = transceiver.mid ?: return@mapNotNull null
+            val name = when (track.kind()) {
+                "audio" -> "audio"
+                "video" -> "camera"
+                else -> null
+            }
+            name?.let { mid to it }
+        }
+
     fun setMicrophoneEnabled(enabled: Boolean) { audioTrack?.setEnabled(enabled) }
     fun setCameraEnabled(enabled: Boolean) { videoTrack?.setEnabled(enabled) }
     fun switchCamera() { capturer?.switchCamera(null) }
@@ -176,6 +211,7 @@ class WebRtcClient(
 
     fun closePeer() {
         remoteDescriptionSet = false
+        iceGatheringCompleteCallback = null
         pendingIceCandidates.clear()
         try { capturer?.stopCapture() } catch (_: Exception) { }
         capturer?.dispose(); capturer = null
