@@ -98,6 +98,7 @@ internal fun GroupCallScreen(
     }
 
     LaunchedEffect(accepted, hasAudioPermission, hasCameraPermission, chatId) {
+        if (!accepted) return@LaunchedEffect
         if (!hasAudioPermission || (isVideo && !hasCameraPermission)) {
             val required = if (isVideo) arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)
                 else arrayOf(Manifest.permission.RECORD_AUDIO)
