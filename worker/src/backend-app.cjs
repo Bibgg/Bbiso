@@ -7,6 +7,7 @@ const { randomBytes } = require("crypto");
 const { z } = require("zod");
 const { requireFirebaseAuth } = require("./backend-firebase-auth.cjs");
 const { createUploadTicket } = require("./backend-cloudinary-upload.cjs");
+const { createRealtimeSfuClient, validateSfuSessionDescription, validateSfuTrackList } = require("./realtime-sfu.cjs");
 
 let runtimeEnv = { CORS_ORIGIN: "*" };
 let mongoConnectPromise = null;
@@ -229,6 +230,28 @@ const chatSchema = new mongoose.Schema({
   updatedAt: { type: Date, default: Date.now, index: true }
 });
 const Chat = mongoose.model("Chat", chatSchema);
+const callParticipantSchema = new mongoose.Schema({
+  userId: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
+  name: { type: String, default: "", maxlength: 60 },
+  avatarUrl: { type: String, default: "", maxlength: 2048 },
+  sessionId: { type: String, default: "", maxlength: 128 },
+  publishedTracks: [{ trackName: { type: String, enum: ["audio", "camera"] }, mid: { type: String, maxlength: 8 } }],
+  joinedAt: { type: Date, default: Date.now },
+  leftAt: { type: Date, default: null }
+}, { _id: false });
+const callRoomStateSchema = new mongoose.Schema({
+  chatId: { type: mongoose.Schema.Types.ObjectId, ref: "Chat", required: true, index: true },
+  roomId: { type: String, required: true, maxlength: 80 },
+  kind: { type: String, enum: ["voice", "video", "group"], required: true },
+  status: { type: String, enum: ["active", "ended"], default: "active", index: true },
+  hostId: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
+  participants: [callParticipantSchema],
+  createdAt: { type: Date, default: Date.now },
+  updatedAt: { type: Date, default: Date.now },
+  endedAt: { type: Date, default: null }
+});
+callRoomStateSchema.index({ chatId: 1, status: 1 });
+const CallRoomState = mongoose.models.CallRoomState || mongoose.model("CallRoomState", callRoomStateSchema);
 
 const messageSchema = new mongoose.Schema({
   chatId: { type: mongoose.Schema.Types.ObjectId, ref: "Chat", required: true, index: true },
@@ -444,6 +467,244 @@ app.post("/api/calls/token", requireAuth, async (req, res, next) => {
   } catch (error) {
     return next(error);
   }
+});
+
+
+function getRealtimeSfuClient() {
+  return createRealtimeSfuClient({
+    appId: runtimeEnv.REALTIME_SFU_APP_ID,
+    bearerToken: runtimeEnv.REALTIME_SFU_BEARER_TOKEN
+  });
+}
+function activeCallParticipant(room, userId) {
+  return room?.participants?.find(item => String(item.userId) === String(userId) && !item.leftAt) || null;
+}
+function publicCallParticipants(room) {
+  return (room?.participants || []).filter(item => !item.leftAt).map(item => ({
+    userId: String(item.userId),
+    name: item.name || "Bbiso member",
+    avatarUrl: item.avatarUrl || "",
+    isHost: String(item.userId) === String(room.hostId),
+    publishedTracks: (item.publishedTracks || []).map(track => ({
+      trackName: track.trackName,
+      mid: track.mid
+    }))
+  }));
+}
+
+// A call session is created only after checking the authenticated member against
+// the persisted chat. The SFU App Secret never leaves this Worker.
+app.post("/api/calls/sfu/session", requireAuth, async (req, res, next) => {
+  try {
+    const parsed = z.object({
+      chatId: z.string().regex(/^[a-f0-9]{24}$/i),
+      kind: z.enum(["voice", "video", "group"]).default("group")
+    }).strict().safeParse(req.body || {});
+    if (!parsed.success) return res.status(400).json({ error: "A valid chatId and call kind are required" });
+    if (!runtimeEnv.REALTIME_SFU_APP_ID || !runtimeEnv.REALTIME_SFU_BEARER_TOKEN) {
+      return res.status(503).json({ error: "Group calling media service is not configured" });
+    }
+    const chat = await Chat.findOne({ _id: parsed.data.chatId, participants: req.user._id })
+      .select("_id participants chatType groupName").lean();
+    if (!chat) return res.status(404).json({ error: "Chat not found or you are not a participant" });
+    if ((chat.participants || []).length < 2 || (chat.participants || []).length > 8) {
+      return res.status(409).json({ error: "This chat must have between 2 and 8 members to call" });
+    }
+
+    let room = await CallRoomState.findOne({ chatId: chat._id, status: "active" });
+    if (!room) {
+      room = await CallRoomState.create({
+        chatId: chat._id,
+        roomId: createCallRoomId(String(chat._id)),
+        kind: parsed.data.kind,
+        hostId: req.user._id,
+        participants: []
+      });
+    }
+    const sfu = getRealtimeSfuClient();
+    const created = await sfu("POST", "/sessions/new");
+    const sessionId = String(created.sessionId || "");
+    if (!/^[A-Za-z0-9_-]{8,128}$/.test(sessionId)) {
+      return res.status(502).json({ error: "Media service returned an invalid session" });
+    }
+
+    const existingIndex = room.participants.findIndex(item => String(item.userId) === String(req.user._id));
+    const participant = {
+      userId: req.user._id,
+      name: req.user.name || "",
+      avatarUrl: req.user.avatarUrl || "",
+      sessionId,
+      publishedTracks: [],
+      joinedAt: new Date(),
+      leftAt: null
+    };
+    if (existingIndex >= 0) room.participants[existingIndex] = participant;
+    else room.participants.push(participant);
+    room.kind = parsed.data.kind;
+    room.updatedAt = new Date();
+    await room.save();
+
+    return res.status(201).json({
+      roomId: room.roomId,
+      chatId: String(room.chatId),
+      sessionId,
+      userId: String(req.user._id),
+      hostId: String(room.hostId),
+      kind: room.kind,
+      participants: publicCallParticipants(room),
+      iceServers: [{ urls: "stun:stun.cloudflare.com:3478" }]
+    });
+  } catch (error) { return next(error); }
+});
+
+app.get("/api/calls/sfu/participants", requireAuth, async (req, res, next) => {
+  try {
+    const chatId = String(req.query.chatId || "");
+    if (!/^[a-f0-9]{24}$/i.test(chatId)) return res.status(400).json({ error: "A valid chatId is required" });
+    const chat = await Chat.findOne({ _id: chatId, participants: req.user._id }).select("_id").lean();
+    if (!chat) return res.status(404).json({ error: "Chat not found or you are not a participant" });
+    const room = await CallRoomState.findOne({ chatId: chat._id, status: "active" }).lean();
+    if (!room) return res.status(404).json({ error: "There is no active call in this chat" });
+    return res.json({
+      roomId: room.roomId,
+      kind: room.kind,
+      hostId: String(room.hostId),
+      participants: publicCallParticipants(room)
+    });
+  } catch (error) { return next(error); }
+});
+
+app.post("/api/calls/sfu/publish", requireAuth, async (req, res, next) => {
+  try {
+    const parsed = z.object({
+      chatId: z.string().regex(/^[a-f0-9]{24}$/i),
+      sessionId: z.string().regex(/^[A-Za-z0-9_-]{8,128}$/),
+      sessionDescription: z.any(),
+      tracks: z.array(z.object({
+        location: z.literal("local"),
+        mid: z.string().min(1).max(8),
+        trackName: z.enum(["audio", "camera"])
+      }).strict()).min(1).max(2)
+    }).strict().safeParse(req.body || {});
+    if (!parsed.success || !validateSfuSessionDescription(parsed.data?.sessionDescription, "offer") ||
+        !validateSfuTrackList(parsed.data?.tracks, "local")) {
+      return res.status(400).json({ error: "A valid SDP offer and audio/camera track list are required" });
+    }
+    const room = await CallRoomState.findOne({ chatId: parsed.data.chatId, status: "active" });
+    const participant = activeCallParticipant(room, req.user._id);
+    if (!participant || participant.sessionId !== parsed.data.sessionId) {
+      return res.status(403).json({ error: "This SFU session does not belong to an active room participant" });
+    }
+    const result = await getRealtimeSfuClient()("POST",
+      "/sessions/" + encodeURIComponent(parsed.data.sessionId) + "/tracks/new",
+      { sessionDescription: parsed.data.sessionDescription, tracks: parsed.data.tracks });
+    participant.publishedTracks = parsed.data.tracks.map(track => ({ trackName: track.trackName, mid: track.mid }));
+    room.updatedAt = new Date();
+    await room.save();
+    return res.json({
+      sessionDescription: result.sessionDescription || null,
+      tracks: result.tracks || [],
+      requiresImmediateRenegotiation: Boolean(result.requiresImmediateRenegotiation)
+    });
+  } catch (error) { return next(error); }
+});
+
+app.post("/api/calls/sfu/subscribe", requireAuth, async (req, res, next) => {
+  try {
+    const parsed = z.object({
+      chatId: z.string().regex(/^[a-f0-9]{24}$/i),
+      sessionId: z.string().regex(/^[A-Za-z0-9_-]{8,128}$/),
+      publications: z.array(z.object({
+        sessionId: z.string().regex(/^[A-Za-z0-9_-]{8,128}$/),
+        trackName: z.enum(["audio", "camera"])
+      }).strict()).min(1).max(14)
+    }).strict().safeParse(req.body || {});
+    if (!parsed.success) return res.status(400).json({ error: "A valid session and publication list are required" });
+    const room = await CallRoomState.findOne({ chatId: parsed.data.chatId, status: "active" });
+    const subscriber = activeCallParticipant(room, req.user._id);
+    if (!subscriber || subscriber.sessionId !== parsed.data.sessionId) {
+      return res.status(403).json({ error: "This SFU session does not belong to an active room participant" });
+    }
+    const allowed = new Set((room.participants || [])
+      .filter(item => !item.leftAt && String(item.userId) !== String(req.user._id))
+      .flatMap(item => (item.publishedTracks || []).map(track => item.sessionId + ":" + track.trackName)));
+    const tracks = parsed.data.publications.map(item => ({
+      location: "remote",
+      sessionId: item.sessionId,
+      trackName: item.trackName
+    }));
+    if (tracks.some(track => !allowed.has(track.sessionId + ":" + track.trackName))) {
+      return res.status(403).json({ error: "One or more requested publications are not available in this call" });
+    }
+    const result = await getRealtimeSfuClient()("POST",
+      "/sessions/" + encodeURIComponent(parsed.data.sessionId) + "/tracks/new",
+      { tracks });
+    return res.json({
+      sessionDescription: result.sessionDescription || null,
+      tracks: result.tracks || [],
+      requiresImmediateRenegotiation: Boolean(result.requiresImmediateRenegotiation)
+    });
+  } catch (error) { return next(error); }
+});
+
+app.put("/api/calls/sfu/renegotiate", requireAuth, async (req, res, next) => {
+  try {
+    const parsed = z.object({
+      chatId: z.string().regex(/^[a-f0-9]{24}$/i),
+      sessionId: z.string().regex(/^[A-Za-z0-9_-]{8,128}$/),
+      sessionDescription: z.any()
+    }).strict().safeParse(req.body || {});
+    if (!parsed.success || !validateSfuSessionDescription(parsed.data?.sessionDescription, "answer")) {
+      return res.status(400).json({ error: "A valid SDP answer is required" });
+    }
+    const room = await CallRoomState.findOne({ chatId: parsed.data.chatId, status: "active" });
+    const participant = activeCallParticipant(room, req.user._id);
+    if (!participant || participant.sessionId !== parsed.data.sessionId) {
+      return res.status(403).json({ error: "This SFU session does not belong to an active room participant" });
+    }
+    const result = await getRealtimeSfuClient()("PUT",
+      "/sessions/" + encodeURIComponent(parsed.data.sessionId) + "/renegotiate",
+      { sessionDescription: parsed.data.sessionDescription });
+    return res.json({ accepted: true, ...result });
+  } catch (error) { return next(error); }
+});
+
+app.post("/api/calls/sfu/leave", requireAuth, async (req, res, next) => {
+  try {
+    const parsed = z.object({ chatId: z.string().regex(/^[a-f0-9]{24}$/i) }).strict().safeParse(req.body || {});
+    if (!parsed.success) return res.status(400).json({ error: "A valid chatId is required" });
+    const room = await CallRoomState.findOne({ chatId: parsed.data.chatId, status: "active" });
+    const participant = activeCallParticipant(room, req.user._id);
+    if (!participant) return res.status(404).json({ error: "You are not in an active call" });
+    participant.leftAt = new Date();
+    if (String(room.hostId) === String(req.user._id)) {
+      const nextHost = room.participants.find(item => !item.leftAt && String(item.userId) !== String(req.user._id));
+      if (nextHost) room.hostId = nextHost.userId;
+    }
+    if (!room.participants.some(item => !item.leftAt)) {
+      room.status = "ended";
+      room.endedAt = new Date();
+    }
+    room.updatedAt = new Date();
+    await room.save();
+    return res.json({ left: true, participants: publicCallParticipants(room) });
+  } catch (error) { return next(error); }
+});
+
+app.post("/api/calls/sfu/end", requireAuth, async (req, res, next) => {
+  try {
+    const parsed = z.object({ chatId: z.string().regex(/^[a-f0-9]{24}$/i) }).strict().safeParse(req.body || {});
+    if (!parsed.success) return res.status(400).json({ error: "A valid chatId is required" });
+    const room = await CallRoomState.findOne({ chatId: parsed.data.chatId, status: "active" });
+    if (!room) return res.status(404).json({ error: "There is no active call in this chat" });
+    if (String(room.hostId) !== String(req.user._id)) return res.status(403).json({ error: "Only the call host can end the call for everyone" });
+    room.status = "ended";
+    room.endedAt = new Date();
+    room.updatedAt = new Date();
+    room.participants.forEach(item => { if (!item.leftAt) item.leftAt = new Date(); });
+    await room.save();
+    return res.json({ ended: true });
+  } catch (error) { return next(error); }
 });
 
 app.get("/api/users/handle-availability", requireAuth, async (req, res, next) => {
@@ -1213,6 +1474,8 @@ function configureEnv(env) {
     CLOUDINARY_CLOUD_NAME: env.CLOUDINARY_CLOUD_NAME || "",
     CLOUDINARY_API_KEY: env.CLOUDINARY_API_KEY || "",
     CLOUDINARY_API_SECRET: env.CLOUDINARY_API_SECRET || "",
+    REALTIME_SFU_APP_ID: env.REALTIME_SFU_APP_ID || "",
+    REALTIME_SFU_BEARER_TOKEN: env.REALTIME_SFU_BEARER_TOKEN || "",
     CORS_ORIGIN: env.CORS_ORIGIN || "*",
     AUTH_LIMITER: env.AUTH_LIMITER,
     UPLOAD_LIMITER: env.UPLOAD_LIMITER
