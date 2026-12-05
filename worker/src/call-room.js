@@ -62,10 +62,23 @@ export class CallRoom extends DurableObject {
   async webSocketMessage(sender, raw) {
     let message;
     try { message = JSON.parse(raw); } catch { sender.send(JSON.stringify({ type: "error", message: "Invalid signaling payload" })); return; }
-    const allowed = new Set(["join", "invite", "accept", "reject", "end", "offer", "answer", "ice", "participant-state", "reaction", "screen-share-state", "caption"]);
+    // "upgrade-to-group": a participant turned this 1-to-1 call into a group call and tells the
+    // others which group chat to join (the group call itself runs on the SFU, not in this room).
+    const allowed = new Set(["join", "invite", "accept", "reject", "end", "offer", "answer", "ice", "participant-state", "reaction", "screen-share-state", "caption", "upgrade-to-group"]);
     if (!allowed.has(message.type)) return;
     if (JSON.stringify(message).length > 16000) return;
     const attachment = sender.deserializeAttachment() || {};
+    if (message.type === "upgrade-to-group") {
+      const groupChatId = String(message.chatId || "");
+      if (!/^[a-fA-F0-9]{24}$/.test(groupChatId)) return;
+      this.broadcast({
+        type: "upgrade-to-group",
+        chatId: groupChatId,
+        groupName: String(message.groupName || "").slice(0, 60),
+        userId: attachment.userId
+      }, sender);
+      return;
+    }
     if (message.type === "invite") {
       const payload = { type: "invite", kind: attachment.callKind || "voice", userId: attachment.userId, chatId: attachment.chatId };
       await this.ctx.storage.put("activeInvite", { payload, userId: attachment.userId, expiresAt: Date.now() + 60_000 });

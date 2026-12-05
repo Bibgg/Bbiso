@@ -14,6 +14,9 @@ import org.webrtc.PeerConnection
 import org.webrtc.SessionDescription
 import org.webrtc.VideoTrack
 
+/** The other person turned this 1-to-1 call into a group call; everyone should join [chatId]. */
+data class GroupUpgrade(val chatId: String, val name: String)
+
 /** Coordinates call lifecycle; transport, RTC media, and UI state remain independently testable. */
 class CallController(
     private val context: Context,
@@ -22,6 +25,7 @@ class CallController(
     private val _state = MutableStateFlow(CallUiState())
     private val _localVideo = MutableStateFlow<VideoTrack?>(null)
     private val _remoteVideo = MutableStateFlow<VideoTrack?>(null)
+    private val _upgrade = MutableStateFlow<GroupUpgrade?>(null)
     private var pendingOffer: String? = null
     private var peerCreated = false
     private var signalingConnected = false
@@ -35,6 +39,9 @@ class CallController(
 
     /** The other person's live video track (null until it arrives). */
     val remoteVideo: StateFlow<VideoTrack?> = _remoteVideo.asStateFlow()
+
+    /** Set when the other participant added someone and moved the call to a group chat. */
+    val upgrade: StateFlow<GroupUpgrade?> = _upgrade.asStateFlow()
 
     private val rtc = WebRtcClient(context, ::sendIceCandidate) { connection ->
         if (connection == PeerConnection.PeerConnectionState.CONNECTED) {
@@ -231,6 +238,11 @@ class CallController(
     fun setCaptionsEnabled(enabled: Boolean) { _state.value = _state.value.copy(captionsEnabled = enabled) }
     fun sendReaction(emoji: String) { signaling.send("reaction", JSONObject().put("emoji", emoji.take(8))) }
 
+    /** Tells the other person to leave this 1-to-1 call and join the new group call for [chatId]. */
+    fun sendUpgradeToGroup(chatId: String, groupName: String) {
+        signaling.send("upgrade-to-group", JSONObject().put("chatId", chatId).put("groupName", groupName))
+    }
+
     private fun sendIceCandidate(candidate: IceCandidate) {
         val payload = JSONObject()
             .put("sdpMid", candidate.sdpMid)
@@ -292,6 +304,12 @@ class CallController(
                     )
                 }
                 "reject", "end", "room-ended" -> _state.value = _state.value.copy(status = CallStatus.ENDED)
+                "upgrade-to-group" -> {
+                    val groupChatId = event.optString("chatId")
+                    if (groupChatId.matches(Regex("^[a-fA-F0-9]{24}$"))) {
+                        _upgrade.value = GroupUpgrade(groupChatId, event.optString("groupName").ifBlank { "Group call" })
+                    }
+                }
                 "offer" -> {
                     val sdpText = event.optString("sdp")
                     if (sdpText.isBlank()) {
