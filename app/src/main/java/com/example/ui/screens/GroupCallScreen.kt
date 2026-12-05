@@ -2,6 +2,8 @@ package com.example.ui.screens
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.media.AudioManager
+import android.media.ToneGenerator
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -54,9 +56,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import com.example.call.ActiveCalls
 import com.example.call.AudioRoute
+import com.example.call.BbisoFirebaseMessagingService
 import com.example.call.CallForegroundService
 import com.example.call.CallParticipant
 import com.example.call.CallStatus
@@ -70,12 +73,18 @@ import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
 import java.util.concurrent.TimeUnit
 
+/**
+ * Group call screen.
+ * [notifyOnStart] is false when the group call was created from a live 1-to-1 call: the new
+ * person has already been rung once, and the person already on the call must not be rung again.
+ */
 @Composable
 internal fun GroupCallScreen(
     chatId: String,
     groupName: String,
     isVideo: Boolean,
     isIncoming: Boolean,
+    notifyOnStart: Boolean = true,
     onEnd: () -> Unit
 ) {
     val context = LocalContext.current
@@ -83,7 +92,8 @@ internal fun GroupCallScreen(
     val controller = remember(context, chatId) { GroupCallController(context, repository) }
     val state by controller.state.collectAsState()
     val scope = rememberCoroutineScope()
-    var accepted by remember(chatId) { mutableStateOf(!isIncoming) }
+    // Pressing Accept on the notification / lock screen already answered: join without asking again.
+    var accepted by remember(chatId) { mutableStateOf(!isIncoming || ActiveCalls.consumeAutoAccept(chatId)) }
     var hasAudioPermission by remember {
         mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
     }
@@ -91,6 +101,14 @@ internal fun GroupCallScreen(
         mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
     }
     var elapsedSeconds by remember { mutableStateOf(0) }
+
+    // This chat now has a call screen: a push for it must not ring again, and any ringing
+    // notification for it is silenced.
+    DisposableEffect(chatId) {
+        ActiveCalls.enter(chatId)
+        BbisoFirebaseMessagingService.cancelIncoming(context, chatId)
+        onDispose { ActiveCalls.leave(chatId) }
+    }
 
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
         hasAudioPermission = grants[Manifest.permission.RECORD_AUDIO] == true ||
@@ -108,7 +126,7 @@ internal fun GroupCallScreen(
             return@LaunchedEffect
         }
         if (accepted && state.call.status == CallStatus.IDLE) {
-            if (!isIncoming) repository.notifyIncomingCall(chatId, if (isVideo) "video" else "voice", groupName)
+            if (!isIncoming && notifyOnStart) repository.notifyIncomingCall(chatId, if (isVideo) "video" else "voice", groupName)
             controller.start(chatId, isVideo)
             controller.setAudioRoute(if (isVideo) AudioRoute.SPEAKER else AudioRoute.EARPIECE)
         }
@@ -145,6 +163,21 @@ internal fun GroupCallScreen(
     val participants = state.call.participants
     val local = participants.firstOrNull { it.isLocal }
     val tiles = participants.ifEmpty { listOf(CallParticipant("local", "You", isLocal = true)) }
+
+    // Ringback tone while we are the caller and nobody else has joined yet.
+    val waitingForOthers = !isIncoming && notifyOnStart && participants.size <= 1 &&
+        (state.call.status == CallStatus.CONNECTING || state.call.status == CallStatus.CONNECTED)
+    DisposableEffect(waitingForOthers) {
+        var ringback: ToneGenerator? = null
+        if (waitingForOthers) {
+            ringback = runCatching { ToneGenerator(AudioManager.STREAM_VOICE_CALL, 70) }.getOrNull()
+            runCatching { ringback?.startTone(ToneGenerator.TONE_SUP_RINGTONE) }
+        }
+        onDispose {
+            runCatching { ringback?.stopTone() }
+            runCatching { ringback?.release() }
+        }
+    }
 
     Box(Modifier.fillMaxSize().background(Color(0xFF08080D))) {
         AnimatedMessagesBackground(BgAnimType.AURORA_WAVE, BgPalette.AURORA)
