@@ -160,7 +160,7 @@ fun MessagesScreen(onClose: () -> Unit, modifier: Modifier = Modifier, incomingC
     // authenticated signaling socket. This is not a substitute for FCM/background delivery.
     LaunchedEffect(chatDocuments.map { it.chatId }) {
         coroutineScope {
-            chatDocuments.filter { it.chatId.matches(Regex("^[a-fA-F0-9]{24}$")) }
+            chatDocuments.filter { it.chatType != "group" && it.chatId.matches(Regex("^[a-fA-F0-9]{24}$")) }
                 .take(20)
                 .forEach { document ->
                     launch {
@@ -500,14 +500,24 @@ private fun DaysLeftChip(days: Int) {
 
 @Composable
 private fun ActiveCallScreen(peer: ChatUiModel, isVideo: Boolean, isIncoming: Boolean, animType: BgAnimType, palette: BgPalette, onEnd: () -> Unit) {
-    CallScreen(
-        chatId = peer.id,
-        peerUserId = peer.peerUserId,
-        peerName = peer.name,
-        isVideo = isVideo,
-        isIncoming = isIncoming,
-        onEnd = onEnd
-    )
+    if (peer.isGroup) {
+        GroupCallScreen(
+            chatId = peer.id,
+            groupName = peer.name,
+            isVideo = isVideo,
+            isIncoming = isIncoming,
+            onEnd = onEnd
+        )
+    } else {
+        CallScreen(
+            chatId = peer.id,
+            peerUserId = peer.peerUserId,
+            peerName = peer.name,
+            isVideo = isVideo,
+            isIncoming = isIncoming,
+            onEnd = onEnd
+        )
+    }
 }
 
 
